@@ -69,33 +69,10 @@ nav.site a.nav-link{margin-left:0;}
     <a class="btn-login" id="workspace-link" href="#" hidden>หน้าจัดการ</a>
     <a class="nav-link" id="favorites-link" href="my-favorites.html" hidden>⭐ สถานที่โปรดของฉัน</a>
     <button class="btn btn-secondary" id="logout-btn" type="button" hidden>ออกจากระบบ</button>
-    <button class="btn-login" id="login-open" type="button">เข้าสู่ระบบ</button>
+    <a class="btn-login" id="login-open" href="tourist-login.html">เข้าสู่ระบบ</a>
   </nav>
 </header>
 
-<div class="modal-backdrop" id="login-modal" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="login-title">
-    <h2 id="login-title">เข้าสู่ระบบ</h2>
-    <p class="hint" style="margin-bottom:16px;">สำหรับนิสิต ชุมชน อาจารย์ และนักท่องเที่ยวที่มีบัญชีแล้ว — เพื่อลงโพสต์หรือแก้ไขผลงาน</p>
-    <form id="login-form">
-      <label for="login-email">อีเมล</label>
-      <input type="email" id="login-email" autocomplete="username" required>
-      <label for="login-password">รหัสผ่าน</label>
-      <input type="password" id="login-password" autocomplete="current-password" required>
-      <div class="error" id="login-error" hidden></div>
-      <div class="row">
-        <button class="btn btn-secondary" type="button" id="login-cancel">ยกเลิก</button>
-        <button class="btn btn-primary" type="submit" id="login-submit">เข้าสู่ระบบ</button>
-      </div>
-    </form>
-    <div class="register">
-      ยังไม่มีบัญชี? สมัครสำหรับ
-      <a href="student-publish.html">นิสิต</a> ·
-      <a href="community-register.html">ชุมชน</a> ·
-      <a href="tourist-login.html">นักท่องเที่ยว</a>
-    </div>
-  </div>
-</div>
 
 <main>
   <section class="hero">
@@ -120,7 +97,7 @@ nav.site a.nav-link{margin-left:0;}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, query, where, onSnapshot, doc, getDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const app = initializeApp(window.LSH_FIREBASE_CONFIG);
 const db = getFirestore(app);
@@ -324,43 +301,7 @@ try{
   if(cached) applyHeader(cached);
 }catch(e){}
 
-const modal = document.getElementById('login-modal');
-const loginError = document.getElementById('login-error');
-function openLogin(){ loginError.hidden = true; modal.hidden = false; document.getElementById('login-email').focus(); }
-function closeLogin(){ modal.hidden = true; }
-document.getElementById('login-open').addEventListener('click', openLogin);
-document.getElementById('login-cancel').addEventListener('click', closeLogin);
-modal.addEventListener('click', function(e){ if(e.target === modal) closeLogin(); });
-document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && !modal.hidden) closeLogin(); });
 document.getElementById('logout-btn').addEventListener('click', function(){ signOut(auth); });
-
-document.getElementById('login-form').addEventListener('submit', async function(e){
-  e.preventDefault();
-  const btn = document.getElementById('login-submit');
-  loginError.hidden = true;
-  btn.disabled = true; btn.textContent = 'กำลังเข้าสู่ระบบ...';
-  try{
-    const cred = await signInWithEmailAndPassword(auth,
-      document.getElementById('login-email').value.trim(),
-      document.getElementById('login-password').value);
-    let profile = null;
-    try{
-      const snap = await getDoc(doc(db, 'users', cred.user.uid));
-      if(snap.exists()) profile = snap.data();
-    }catch(err){ console.error('อ่านบทบาทไม่สำเร็จ', err); }
-    const ws = workspaceFor(profile);
-    if(ws){ window.location.href = ws.href; return; }
-    closeLogin(); // นักท่องเที่ยว — อยู่หน้าแรกต่อ
-  }catch(err){
-    const code = err && err.code || '';
-    loginError.textContent = (code.indexOf('invalid') >= 0 || code.indexOf('wrong-password') >= 0 || code.indexOf('user-not-found') >= 0)
-      ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'
-      : (code.indexOf('too-many-requests') >= 0 ? 'ลองเข้าสู่ระบบหลายครั้งเกินไป กรุณารอสักครู่' : 'เข้าสู่ระบบไม่สำเร็จ: ' + (err.message || err));
-    loginError.hidden = false;
-  }finally{
-    btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ';
-  }
-});
 
 document.getElementById('community-filter').addEventListener('change', render);
 </script>

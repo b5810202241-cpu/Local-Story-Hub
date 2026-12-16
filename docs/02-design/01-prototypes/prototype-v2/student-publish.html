@@ -342,6 +342,7 @@ onAuthStateChanged(auth, async function(user){
 
   if(!user){
     currentProfile = null;
+    if(window.location.hash === '#register'){ show('register-view'); return; } // ลิงก์ "สมัคร" จากหน้าเข้าสู่ระบบรวม
     show('login-view');
     return;
   }
