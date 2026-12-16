@@ -28,11 +28,39 @@ Firebase (Cloud Functions บังคับต้องอัปเกรดเ
 | `seo` | ชุมชน (`community-create-content.html`) | `{ text }` | FR-1.4 |
 | `story-suggestion` | ชุมชน (`community-create-content.html`) | `{ topic }` | FR-1.5 |
 
-**FR-1.1 (ปรับภาพให้สวยด้วย AI) ยังไม่ implement เต็มรูปแบบ** — ตอนนี้มีระบบอัปโหลดภาพจริงแล้ว
-(ดู `POST /upload-image` ด้านล่าง, เพิ่ม 2026-09-23) แต่ endpoint ที่เรียก AI มาปรับภาพจริง
-(image-to-image) ยังไม่ implement เพราะต้องตัดสินใจเพิ่ม (เลือกโมเดล AI ปรับภาพ, ต้นทุนต่อครั้ง)
-ซึ่งเป็นคนละสโคปจากงานอัปโหลด — ปุ่ม "✨ ให้ AI ปรับภาพให้สวย" ใน `community-create-content.html`
-ยังปิดใช้งานต่อไปพร้อมข้อความอธิบายเหตุผลที่ชัดเจน ไม่ใช่ของปลอม
+| `enhance-image` | ชุมชน (`community-create-content.html`) | `{ imageUrl }` — URL จาก `/upload-image` ของผู้เรียกเองเท่านั้น | FR-1.1 (BL-001) — ดูหัวข้อด้านล่าง |
+
+### `POST /ai/enhance-image` (เพิ่ม 2026-12-16 — BL-001 / FR-1.1 AI ปรับภาพให้สวย)
+
+- รับ `{ imageUrl }` ที่ต้องเป็น URL `https://<worker>/image/community/<uid ของผู้เรียก>/...` เท่านั้น
+  (ภาพของคนอื่น/URL ภายนอก → 403) Worker อ่านไบต์ต้นฉบับจาก R2 ตรงๆ ไม่ fetch URL ภายนอก (กัน SSRF)
+- ส่งภาพไปยังโมเดลที่ส่งออกภาพได้บน OpenRouter (`AI_IMAGE_MODEL`, ค่าเริ่มต้น
+  `google/gemini-2.5-flash-image`) ด้วย `OPENROUTER_API_KEY` ตัวเดิม — ไม่ต้องสมัครผู้ให้บริการใหม่
+  prompt สั่งให้ปรับแสง/สี/ความคมชัดเท่านั้น ห้ามเพิ่ม/ลบ/เปลี่ยนวัตถุในภาพ
+- เก็บผลเป็น object **ใหม่** ใน R2 (`community/<uid>/<ts>-enhanced-<uuid>.<ext>`) ไม่ทับต้นฉบับ
+  คืน `{ ok: true, url, originalUrl }` — หน้าเว็บแสดงสองภาพเทียบกันให้ผู้ใช้เลือก (AC ข้อ 2: เลือก
+  ต้นฉบับได้เสมอ) แล้วค่อยบันทึก URL ที่เลือกลง `CommunityContent.imageUrl`
+- รองรับ JPEG/PNG/WEBP (GIF → 415), timeout 60 วินาที, log ลง `AiAssistLogs` (`action: enhance-image`)
+  ทั้งสำเร็จ/ไม่สำเร็จ เหมือน action อื่น
+- ค่าใช้จ่าย: โมเดลสร้างภาพคิดเงินต่อภาพผลลัพธ์บน OpenRouter (แพงกว่าข้อความ) — ตรวจราคาปัจจุบัน
+  ของโมเดลที่เลือกก่อนเปิดใช้จริง เปลี่ยนโมเดลได้ที่ `AI_IMAGE_MODEL` ใน `wrangler.toml`
+
+### `POST /notify/new-account` (เพิ่ม 2026-12-16 — BL-020 AC ข้อ 1 อีเมลแจ้งอาจารย์)
+
+- เรียกจาก `student-publish.html`/`community-register.html` ทันทีหลังสมัครสำเร็จ (fire-and-forget)
+  ต้องแนบ ID token — **client ไม่ส่งข้อมูลบัญชีมาเลย** Worker อ่าน `users/{uid}` ของผู้เรียกเองจาก
+  Firestore ด้วย token นั้น จึงแจ้งเตือนได้เฉพาะบัญชีตัวเองที่ `role` เป็น `student`/`community`
+  และ `status == 'รออนุมัติ'` เท่านั้น (อื่นๆ → 409)
+- ส่งอีเมลผ่าน [Resend](https://resend.com) HTTP API (free tier ไม่ต้องผูกบัตร) ไปยังทุกอีเมลใน
+  `TEACHER_NOTIFY_EMAILS` (คั่นด้วย `,`) พร้อมชื่อ/อีเมล/บทบาท (+ข้อมูลยืนยันตัวตนของชุมชน) และลิงก์
+  ไปหน้า `admin-review-student-work.html` (`ADMIN_REVIEW_URL` เปลี่ยนได้)
+- ส่งได้ **ครั้งเดียวต่อ uid** — บันทึก marker `notifications/new-account/<uid>` ไว้ใน R2 bucket เดิม
+  (`GET /image/...` เสิร์ฟเฉพาะ key ขึ้นต้น `community/` จึงไม่เปิด marker เป็น public)
+- ถ้ายังไม่ตั้ง `RESEND_API_KEY`/`TEACHER_NOTIFY_EMAILS` → 503 และหน้าเว็บเงียบไว้ (ผู้สมัครไม่เห็น
+  error) อาจารย์ยังเห็นบัญชีใหม่ในหน้า admin แบบ real-time ตามเดิม
+- `NOTIFY_FROM_EMAIL` ค่าเริ่มต้น `Local Story Hub <onboarding@resend.dev>` — ที่อยู่ทดสอบของ Resend
+  ส่งได้เฉพาะไปยังอีเมลเจ้าของบัญชี Resend เท่านั้น ถ้าจะส่งถึงอาจารย์หลายคนต้อง verify โดเมนของตัวเอง
+  ใน Resend แล้วตั้ง `NOTIFY_FROM_EMAIL` เป็นที่อยู่บนโดเมนนั้น
 
 ### `POST /upload-image` + `GET /image/<key>` (เพิ่ม 2026-09-23 — BL-001 prerequisite)
 
@@ -118,6 +146,8 @@ npm install
 npx wrangler login          # เปิดเบราว์เซอร์ให้ login ด้วยบัญชี Cloudflare ของคุณ (สมัครฟรีได้ที่ dash.cloudflare.com ถ้ายังไม่มี — ไม่ต้องผูกบัตร)
 npx wrangler secret put OPENROUTER_API_KEY            # แปะ API key จริงจาก https://openrouter.ai/keys ตอนถูกถาม
 npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON # แปะเนื้อหาไฟล์ JSON ทั้งไฟล์ (ดูวิธีขอด้านบน § /log-access)
+npx wrangler secret put RESEND_API_KEY                # BL-020 — API key จาก https://resend.com/api-keys
+npx wrangler secret put TEACHER_NOTIFY_EMAILS         # BL-020 — อีเมลอาจารย์ คั่นด้วย , (เก็บเป็น secret เพื่อไม่ commit อีเมลจริงเข้า repo)
 npx wrangler r2 bucket create lsh-community-images    # สร้าง R2 bucket ครั้งเดียว (ดูหัวข้อ /upload-image ด้านบน) — ต้องมีก่อน deploy ถึงจะ bind สำเร็จ
 npx wrangler deploy
 ```

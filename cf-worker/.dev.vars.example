@@ -13,6 +13,10 @@ OPENROUTER_API_KEY=sk-or-v1-YOUR_REAL_KEY_HERE
 # this one, so treat it as sensitive regardless.
 FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account","project_id":"lsh-nammon","private_key":"-----BEGIN PRIVATE KEY-----\nYOUR_KEY_HERE\n-----END PRIVATE KEY-----\n","client_email":"YOUR_SERVICE_ACCOUNT@lsh-nammon.iam.gserviceaccount.com"}
 
+# BL-020 — email notification to teachers on new account sign-up (https://resend.com/api-keys)
+RESEND_API_KEY=re_YOUR_KEY_HERE
+TEACHER_NOTIFY_EMAILS=teacher1@example.com,teacher2@example.com
+
 # Public Firebase Web API key (same value as wrangler.toml's [vars] — repeated here only so
 # `wrangler dev` has it available locally too; not sensitive).
 FIREBASE_WEB_API_KEY=AIzaSyCaCs4tLsRi2IA9sr4nyoWV2jDirxFjVcU

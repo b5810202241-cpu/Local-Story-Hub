@@ -303,6 +303,9 @@ async function handleImageUpload(request, env, cors) {
 async function serveImage(request, env, url) {
   if (!env.IMAGES_BUCKET) return new Response('R2 bucket not configured', { status: 503 });
   const key = decodeURIComponent(url.pathname.replace(/^\/image\//, ''));
+  // เสิร์ฟเฉพาะภาพคอนเทนต์ชุมชน — object อื่นใน bucket (เช่น marker ของการแจ้งเตือนอีเมล BL-020)
+  // ไม่ใช่ข้อมูล public
+  if (!key.startsWith('community/') || key.includes('..')) return new Response('Not found', { status: 404 });
   const object = await env.IMAGES_BUCKET.get(key);
   if (!object) return new Response('Not found', { status: 404 });
   const headers = new Headers();
@@ -311,6 +314,276 @@ async function serveImage(request, env, url) {
   headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   headers.set('Access-Control-Allow-Origin', '*');
   return new Response(object.body, { headers });
+}
+
+// ---- AI image enhancement (BL-001 / FR-1.1) ----
+//
+// POST /ai/enhance-image { imageUrl } — imageUrl MUST be an image this same Worker served from
+// /upload-image, uploaded by the caller themself (key prefix `community/<uid>/`). The Worker never
+// fetches arbitrary URLs (no SSRF) — it reads the original bytes straight from R2 by key, sends them
+// to an image-capable model on OpenRouter (same OPENROUTER_API_KEY as every other /ai/* action, so
+// no new provider/account is needed), stores the result as a NEW R2 object and returns its URL.
+// The original is never overwritten — the client shows both side by side and the user picks which
+// one to post (Acceptance Criteria ข้อ 2: ไม่พอใจผล AI → ยังโพสต์ภาพต้นฉบับได้).
+
+const ENHANCEABLE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']; // GIF: โมเดลไม่รองรับภาพเคลื่อนไหว
+const ENHANCE_TIMEOUT_MS = 60000; // สร้างภาพช้ากว่าข้อความมาก จึงให้เวลานานกว่า callOpenRouter (20 วินาที)
+const DEFAULT_IMAGE_MODEL = 'google/gemini-2.5-flash-image';
+
+const ENHANCE_PROMPT = 'Enhance this photo for a tourism/community storytelling social media post. '
+  + 'Improve exposure, white balance, contrast, color vibrancy and sharpness, and reduce noise, so it looks '
+  + 'professionally edited but still natural. Do NOT add, remove or change any objects, people, text or '
+  + 'the composition/framing — keep the scene exactly the same, only improve the photographic quality. '
+  + 'Return only the edited image.';
+
+function bytesToBase64(bytes) {
+  const u8 = new Uint8Array(bytes);
+  let bin = '';
+  const CHUNK = 0x8000; // กัน "Maximum call stack size exceeded" ตอน spread array ใหญ่
+  for (let i = 0; i < u8.length; i += CHUNK) {
+    bin += String.fromCharCode.apply(null, u8.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+// แปลง URL ที่ client ส่งมาเป็น R2 key — คืน null ถ้าไม่ใช่ภาพของ Worker นี้ หรือไม่ใช่ของผู้เรียกเอง
+function ownImageKeyFromUrl(imageUrl, workerOrigin, uid) {
+  if (typeof imageUrl !== 'string') return null;
+  let parsed;
+  try { parsed = new URL(imageUrl); } catch (e) { return null; }
+  if (parsed.origin !== workerOrigin || !parsed.pathname.startsWith('/image/')) return null;
+  const key = decodeURIComponent(parsed.pathname.replace(/^\/image\//, ''));
+  if (key.includes('..') || !key.startsWith('community/' + uid + '/')) return null;
+  return key;
+}
+
+// แยกภาพผลลัพธ์จาก response ของ OpenRouter — รองรับทั้งรูปแบบ `message.images[]` (มาตรฐานของ
+// OpenRouter สำหรับโมเดลที่ส่งออกภาพ) และ content แบบ array ที่บางโมเดลใช้
+function extractImageDataUrl(data) {
+  const msg = data && data.choices && data.choices[0] && data.choices[0].message;
+  if (!msg) return null;
+  const fromImages = Array.isArray(msg.images) && msg.images[0] && msg.images[0].image_url && msg.images[0].image_url.url;
+  if (fromImages) return fromImages;
+  if (Array.isArray(msg.content)) {
+    const part = msg.content.find((p) => p && p.type === 'image_url' && p.image_url && p.image_url.url);
+    if (part) return part.image_url.url;
+  }
+  return null;
+}
+
+async function callOpenRouterImageEnhance(env, mimeType, bytes) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), ENHANCE_TIMEOUT_MS);
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { Authorization: 'Bearer ' + env.OPENROUTER_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: env.AI_IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
+        modalities: ['image', 'text'],
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: ENHANCE_PROMPT },
+            { type: 'image_url', image_url: { url: 'data:' + mimeType + ';base64,' + bytesToBase64(bytes) } },
+          ],
+        }],
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + res.status));
+    const dataUrl = extractImageDataUrl(data);
+    const match = dataUrl && /^data:(image\/[a-z+]+);base64,(.+)$/i.exec(dataUrl);
+    if (!match) throw new Error('โมเดล AI ไม่ได้ส่งภาพกลับมา ลองใหม่อีกครั้ง');
+    return { mimeType: match[1].toLowerCase(), bytes: base64ToBytes(match[2]) };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function handleImageEnhance(request, env, ctx, cors) {
+  if (!env.IMAGES_BUCKET) {
+    return json({ ok: false, error: 'ยังไม่ได้ตั้งค่า R2 bucket (IMAGES_BUCKET) — ดู cf-worker/README.md' }, 503, cors);
+  }
+  const authHeader = request.headers.get('Authorization') || '';
+  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!idToken) return json({ ok: false, error: 'ต้อง login ก่อนใช้งานฟีเจอร์ AI นี้' }, 401, cors);
+
+  let uid;
+  try {
+    uid = (await verifyFirebaseIdToken(idToken, env.FIREBASE_PROJECT_ID)).uid;
+  } catch (e) {
+    return json({ ok: false, error: 'ยืนยันตัวตนไม่สำเร็จ: ' + e.message }, 401, cors);
+  }
+
+  if (!env.OPENROUTER_API_KEY) {
+    return json({ ok: false, error: 'AI backend ยังไม่ได้ตั้งค่า OPENROUTER_API_KEY (ผู้ดูแลระบบต้องรัน wrangler secret put)' }, 503, cors);
+  }
+
+  let payload = {};
+  try { payload = await request.json(); } catch (e) {
+    return json({ ok: false, error: 'รูปแบบ request ไม่ถูกต้อง (ต้องเป็น JSON)' }, 400, cors);
+  }
+
+  const workerOrigin = new URL(request.url).origin;
+  const key = ownImageKeyFromUrl(payload.imageUrl, workerOrigin, uid);
+  if (!key) {
+    return json({ ok: false, error: 'ปรับได้เฉพาะภาพที่คุณอัปโหลดผ่านระบบนี้เท่านั้น' }, 403, cors);
+  }
+
+  const object = await env.IMAGES_BUCKET.get(key);
+  if (!object) return json({ ok: false, error: 'ไม่พบภาพต้นฉบับ' }, 404, cors);
+  const mimeType = ((object.httpMetadata && object.httpMetadata.contentType) || '').toLowerCase();
+  if (!ENHANCEABLE_IMAGE_TYPES.includes(mimeType)) {
+    return json({ ok: false, error: 'AI ปรับภาพรองรับเฉพาะ JPEG/PNG/WEBP (ไม่รองรับ GIF)' }, 415, cors);
+  }
+  const originalBytes = await object.arrayBuffer();
+
+  try {
+    const enhanced = await callOpenRouterImageEnhance(env, mimeType, originalBytes);
+    const ext = ALLOWED_IMAGE_TYPES[enhanced.mimeType];
+    if (!ext) throw new Error('AI ส่งภาพกลับมาในรูปแบบที่ไม่รองรับ (' + enhanced.mimeType + ')');
+    if (enhanced.bytes.byteLength === 0 || enhanced.bytes.byteLength > MAX_IMAGE_BYTES * 2) {
+      throw new Error('ภาพที่ AI ส่งกลับมามีขนาดผิดปกติ');
+    }
+    const newKey = 'community/' + uid + '/' + Date.now() + '-enhanced-' + crypto.randomUUID() + '.' + ext;
+    await env.IMAGES_BUCKET.put(newKey, enhanced.bytes, {
+      httpMetadata: { contentType: enhanced.mimeType },
+      customMetadata: { enhancedFrom: key },
+    });
+    const url = workerOrigin + '/image/' + newKey;
+    ctx.waitUntil(logAiAssistUse(env, idToken, uid, 'enhance-image', payload, url, null));
+    return json({ ok: true, url, originalUrl: payload.imageUrl }, 200, cors);
+  } catch (e) {
+    const message = e.name === 'AbortError' ? 'หมดเวลารอ AI ปรับภาพ (เกิน 60 วินาที) ลองใหม่อีกครั้ง' : e.message;
+    ctx.waitUntil(logAiAssistUse(env, idToken, uid, 'enhance-image', payload, null, message));
+    return json({ ok: false, error: message }, 502, cors);
+  }
+}
+
+// ---- Email notification to teachers when a new account registers (BL-020 AC ข้อ 1) ----
+//
+// POST /notify/new-account — called by the browser right after a student/community account
+// signs up (student-publish.html, community-register.html). The client sends NOTHING about the
+// account itself: the Worker verifies the caller's ID token and reads users/{uid} with that same
+// token (the owner may read their own doc per firestore.rules), so a caller can only ever trigger
+// a notification about their OWN freshly-created, still-pending account — never spoof someone else.
+// Sent at most once per uid (marker object in R2), so refreshing/re-calling cannot spam teachers.
+//
+// Email delivery via Resend's HTTP API (free tier, no credit card) — key is the Worker secret
+// RESEND_API_KEY. Recipients come from TEACHER_NOTIFY_EMAILS (comma separated, set as a secret so
+// teachers' addresses are not committed to the repo). If either is missing the endpoint answers
+// 503 and the client silently falls back to the existing in-app "🔔 มีรายการรอพิจารณา" banner.
+
+const NOTIFY_MARKER_PREFIX = 'notifications/new-account/';
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+async function getFirestoreUserDoc(idToken, projectId, uid) {
+  const url = 'https://firestore.googleapis.com/v1/projects/' + projectId
+    + '/databases/(default)/documents/users/' + uid;
+  const res = await fetch(url, { headers: { Authorization: 'Bearer ' + idToken } });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('อ่านข้อมูลบัญชีไม่สำเร็จ (HTTP ' + res.status + ')');
+  const doc = await res.json();
+  const out = {};
+  for (const [k, v] of Object.entries(doc.fields || {})) {
+    out[k] = v.stringValue !== undefined ? v.stringValue : null;
+  }
+  return out;
+}
+
+function buildNewAccountEmail(user, adminUrl) {
+  const roleLabel = user.role === 'community' ? 'ชุมชน' : 'นิสิต';
+  const subject = '[Local Story Hub] มีบัญชี' + roleLabel + 'ใหม่รออนุมัติ: ' + (user.name || user.email || '');
+  const lines = [
+    'มีบัญชีผู้ใช้ใหม่สมัครเข้ามาในระบบ Local Story Hub และกำลังรอการอนุมัติ',
+    '',
+    'บทบาท: ' + roleLabel,
+    'ชื่อ: ' + (user.name || '-'),
+    'อีเมล: ' + (user.email || '-'),
+  ];
+  if (user.role === 'community') lines.push('ข้อมูลยืนยันตัวตน: ' + (user.contactInfo || '-'));
+  lines.push('', 'ตรวจสอบและอนุมัติ/ไม่อนุมัติได้ที่: ' + adminUrl);
+  const text = lines.join('\n');
+  const html = '<p>มีบัญชีผู้ใช้ใหม่สมัครเข้ามาในระบบ <b>Local Story Hub</b> และกำลังรอการอนุมัติ</p>'
+    + '<table cellpadding="4">'
+    + '<tr><td>บทบาท</td><td><b>' + escapeHtml(roleLabel) + '</b></td></tr>'
+    + '<tr><td>ชื่อ</td><td>' + escapeHtml(user.name || '-') + '</td></tr>'
+    + '<tr><td>อีเมล</td><td>' + escapeHtml(user.email || '-') + '</td></tr>'
+    + (user.role === 'community' ? '<tr><td>ข้อมูลยืนยันตัวตน</td><td>' + escapeHtml(user.contactInfo || '-') + '</td></tr>' : '')
+    + '</table>'
+    + '<p><a href="' + escapeHtml(adminUrl) + '">เปิดหน้าตรวจสอบเพื่ออนุมัติ/ไม่อนุมัติ</a></p>';
+  return { subject, text, html };
+}
+
+async function handleNewAccountNotify(request, env, cors) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!idToken) return json({ ok: false, error: 'ต้อง login ก่อน' }, 401, cors);
+
+  let uid;
+  try {
+    uid = (await verifyFirebaseIdToken(idToken, env.FIREBASE_PROJECT_ID)).uid;
+  } catch (e) {
+    return json({ ok: false, error: 'ยืนยันตัวตนไม่สำเร็จ: ' + e.message }, 401, cors);
+  }
+
+  const recipients = (env.TEACHER_NOTIFY_EMAILS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!env.RESEND_API_KEY || recipients.length === 0) {
+    return json({ ok: false, error: 'ยังไม่ได้ตั้งค่าการส่งอีเมล (RESEND_API_KEY / TEACHER_NOTIFY_EMAILS) — ดู cf-worker/README.md' }, 503, cors);
+  }
+
+  let user;
+  try {
+    user = await getFirestoreUserDoc(idToken, env.FIREBASE_PROJECT_ID, uid);
+  } catch (e) {
+    return json({ ok: false, error: e.message }, 502, cors);
+  }
+  if (!user) return json({ ok: false, error: 'ไม่พบข้อมูลบัญชี' }, 404, cors);
+  if (!['student', 'community'].includes(user.role) || user.status !== 'รออนุมัติ') {
+    return json({ ok: false, error: 'แจ้งเตือนได้เฉพาะบัญชีนิสิต/ชุมชนที่รออนุมัติเท่านั้น' }, 409, cors);
+  }
+
+  const markerKey = NOTIFY_MARKER_PREFIX + uid;
+  if (env.IMAGES_BUCKET && await env.IMAGES_BUCKET.head(markerKey)) {
+    return json({ ok: true, alreadySent: true }, 200, cors);
+  }
+
+  const adminUrl = env.ADMIN_REVIEW_URL || 'https://lsh-nammon.web.app/admin-review-student-work.html';
+  const mail = buildNewAccountEmail(user, adminUrl);
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: env.NOTIFY_FROM_EMAIL || 'Local Story Hub <onboarding@resend.dev>',
+      to: recipients,
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    return json({ ok: false, error: 'ส่งอีเมลไม่สำเร็จ (HTTP ' + res.status + '): ' + body.slice(0, 300) }, 502, cors);
+  }
+
+  if (env.IMAGES_BUCKET) {
+    await env.IMAGES_BUCKET.put(markerKey, new Date().toISOString(), { httpMetadata: { contentType: 'text/plain' } });
+  }
+  return json({ ok: true, alreadySent: false }, 200, cors);
 }
 
 function json(body, status, extraHeaders) {
@@ -470,6 +743,16 @@ export default {
     // POST /upload-image — requires auth (checked inside), but is its own endpoint, not an /ai/* action.
     if (url.pathname === '/upload-image') {
       return handleImageUpload(request, env, cors);
+    }
+
+    // POST /ai/enhance-image — BL-001 (FR-1.1) รับ/คืนภาพ ไม่ใช่ข้อความ จึงแยกจาก ACTIONS ด้านล่าง
+    if (url.pathname === '/ai/enhance-image') {
+      return handleImageEnhance(request, env, ctx, cors);
+    }
+
+    // POST /notify/new-account — BL-020 AC ข้อ 1 (อีเมลแจ้งอาจารย์เมื่อมีบัญชีใหม่)
+    if (url.pathname === '/notify/new-account') {
+      return handleNewAccountNotify(request, env, cors);
     }
 
     // BL-014 — Access Log: fired on every page load, logged-in or not, so it lives outside the

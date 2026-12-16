@@ -14,7 +14,7 @@
   - Given ผู้ใช้ไม่พอใจผลลัพธ์ที่ AI ปรับ When เลือกใช้ภาพต้นฉบับ Then ระบบยังโพสต์ภาพต้นฉบับได้
 - **Priority**: Must
 - **Source**: [[../01-spec/local-story-hub|local-story-hub]] (FR-1.1)
-- **Status**: ทำบางส่วน
+- **Status**: เสร็จแล้ว (implement 2026-12-16 — `POST /ai/enhance-image` ใน `cf-worker/` + ปุ่ม/หน้าจอเลือกภาพต้นฉบับ-ภาพที่ AI ปรับใน `community-create-content.html`; ยังต้อง deploy Worker จริงก่อนใช้งานบน production)
 - **หมายเหตุ**: **อัปเดต 2026-09-23 (Part 3 — AI backend proxy)** — ยังไม่ implement เพราะหน้า `community-create-content.html` ไม่มีระบบอัปโหลดภาพจริงเลย (ปุ่ม "เลือกไฟล์" เป็น placeholder) ต้องสร้างระบบอัปโหลดภาพจริง (เช่น Firebase Storage) ก่อนถึงจะทำ endpoint ปรับภาพจริงได้ — เป็นงานคนละสโคปจาก AI backend proxy ที่ทำเสร็จแล้วสำหรับ BL-002–005 ด้านล่าง **อัปเดต 2026-09-23 (รอบสอง — ทำ prerequisite เสร็จ)**: implement ระบบอัปโหลดภาพจริงแล้ว ใช้ **Cloudflare R2** แทน Firebase Storage (เหตุผล: Firebase Storage บังคับอัปเกรดแผน Blaze ผูกบัตรเครดิตแม้ใช้ไม่เกิน free tier — ผู้ใช้เลือกทางเลือกนี้เองหลังถูกถาม ดู `docs/05-log/index.md`) — เพิ่ม endpoint `POST /upload-image` + `GET /image/<key>` ใน `cf-worker/`, field `imageUrl` ใหม่ใน `CommunityContent`, แสดงผลจริงแล้วที่ `tourist-story-detail.html` **แต่ AI ปรับภาพจริง (image-to-image) ยังไม่ implement** (ต้องเลือกโมเดล AI ปรับภาพก่อน เป็นสโคปแยก) — ทดสอบ round-trip เต็มรูปแบบผ่าน local `wrangler dev` แล้ว (login จริง, อัปโหลด PNG จริง, ดึงกลับมาเทียบไบต์ตรง 100%, ยืนยัน validation ทุกเคส) **แต่ยังไม่ได้ทดสอบบน Cloudflare จริง** เพราะ Worker ยังไม่ deploy จริง (ต้องสร้าง R2 bucket ก่อนด้วย ดู `cf-worker/README.md`) — เปลี่ยนสถานะจาก "ยังไม่เริ่ม" เป็น "ทำบางส่วน"
 
 ### BL-002: คิดแคปชันจาก Keyword ด้วย AI
@@ -196,7 +196,7 @@
   - Given มีบัญชีผู้ใช้ใหม่รอการอนุมัติ When อาจารย์กดไม่อนุมัติพร้อมระบุเหตุผล Then บัญชีนั้น login เข้าใช้งานฟีเจอร์หลักไม่ได้อีก ระบบแจ้งเหตุผลกลับไปยังผู้สมัคร และผู้สมัครต้องสมัครบัญชีใหม่เท่านั้นหากต้องการเข้าใช้งาน
 - **Priority**: Must
 - **Source**: [[../01-spec/20260912-01-account-registration-approval|20260912-01-account-registration-approval]] (FR-3, FR-4, FR-6)
-- **Status**: ทำบางส่วน
+- **Status**: เสร็จแล้ว (implement 2026-12-16 — AC ข้อ 1: `POST /notify/new-account` ใน `cf-worker/` ส่งอีเมลผ่าน Resend ไปยัง `TEACHER_NOTIFY_EMAILS` เรียกจากหน้าสมัครนิสิต/ชุมชน; ยังต้องตั้ง secret `RESEND_API_KEY`/`TEACHER_NOTIFY_EMAILS` และ deploy Worker จริง)
 - **หมายเหตุ**: เพิ่ม 2026-09-12 — **อัปเดต 2026-09-12**: ผู้ใช้ยืนยันแล้วว่าบัญชีที่ไม่อนุมัติเป็นสถานะสิ้นสุด (ต้องสมัครใหม่ ไม่มีแก้ไข/ส่งซ้ำ) และอาจารย์ทราบผ่าน**อีเมล** — ปิด Open Question ครบทุกข้อแล้ว พร้อม implement **แก้สถานะ 2026-09-23 (backlog sync)**: ตรวจโค้ดพบว่า**ส่วนอนุมัติ/ไม่อนุมัติทำงานจริงแล้ว** (`admin-review-student-work.html` เห็นรายการรออนุมัติ กดอนุมัติ/ไม่อนุมัติพร้อมเหตุผลได้ บันทึกผลลง `users` จริง) **แต่ส่วนแจ้งเตือนอีเมลให้อาจารย์เมื่อมีบัญชีใหม่ (AC ข้อ 1) ยังไม่ implement เลย** — ไม่พบโค้ด email/notification ใดๆ ใน `prototype-v2/` ทั้งหมด สอดคล้องกับการตัดสินใจข้าม "Part 4 (notification service)" ของแผน 5 ส่วนเมื่อ 2026-09-23 (ดู [[../../05-log/index|05-log]]) — เปลี่ยนจาก "ยังไม่เริ่ม" เป็น "ทำบางส่วน" ให้ตรงความจริง ไม่ใช่ "เสร็จแล้ว" เพราะ AC ข้อ 1 ยังไม่ผ่าน
 
 ## Epic: การจัดการบัญชีและสิทธิ์แก้ไขข้อมูลชุมชน (Community Account & Access Management)

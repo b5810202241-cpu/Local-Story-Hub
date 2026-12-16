@@ -1525,3 +1525,27 @@ Playwright MCP เป็นแบบ persistent มี Consent state ค้า�
 
 อัปเดต [[../03-testing/01-test-plan/test-plan|test-plan]] คอลัมน์สถานะ/หมายเหตุครบทั้ง 37 แถว และ
 หัวข้อ "สรุป" ท้ายไฟล์ให้ตรงกับผลทดสอบ regression รอบนี้ (TC-006 เปลี่ยนจาก "ผ่าน" เป็น "ไม่ผ่าน")
+
+
+### 2026-12-16 — ปิดงานค้างสุดท้ายในโค้ด: BL-001 (AI ปรับภาพ) และ BL-020 AC ข้อ 1 (อีเมลแจ้งอาจารย์)
+
+ตรวจ backlog แล้วเหลือ 2 รายการที่ "ทำบางส่วน" — implement ทั้งคู่ในรอบนี้:
+
+- **BL-001** — เพิ่ม `POST /ai/enhance-image` ใน `cf-worker/src/index.js` (อ่านภาพต้นฉบับของผู้เรียกเองจาก R2
+  → ส่งให้โมเดลส่งออกภาพบน OpenRouter ผ่าน key เดิม → เก็บผลเป็น object ใหม่ ไม่ทับต้นฉบับ) และเปิดปุ่ม
+  "✨ ให้ AI ปรับภาพให้สวย" ใน `community-create-content.html` พร้อมหน้าจอเทียบภาพต้นฉบับ/ภาพที่ปรับแล้ว
+  ให้เลือกก่อนบันทึก (ตรง AC ทั้ง 2 ข้อ) — GIF ไม่รองรับการปรับ (ยังโพสต์ต้นฉบับได้)
+- **BL-020** — เพิ่ม `POST /notify/new-account` (ส่งอีเมลผ่าน Resend) เรียกจาก `student-publish.html` และ
+  `community-register.html` หลังสมัครสำเร็จ Worker อ่านข้อมูลบัญชีจาก Firestore เอง (client ปลอมไม่ได้)
+  ส่งครั้งเดียวต่อบัญชี ถ้ายังไม่ตั้งค่าอีเมลจะเงียบไว้และใช้แบนเนอร์ในหน้า admin แทนเหมือนเดิม
+- `GET /image/<key>` จำกัดให้เสิร์ฟเฉพาะ key ที่ขึ้นต้น `community/` (กัน marker การแจ้งเตือนหลุดเป็น public)
+
+**ทดสอบ**: unit test ของ Worker ด้วย Node (mock Firebase JWKS/Firestore/OpenRouter/Resend/R2 — token
+ลงลายเซ็น RSA จริง) ผ่านทุกเคส: ไม่ login → 401, ภาพของคนอื่น/URL ภายนอก/path traversal → 403, GIF → 415,
+ปรับสำเร็จแล้วต้นฉบับไม่ถูกแก้, log ลง AiAssistLogs, อีเมลส่งครั้งเดียว + escape HTML, บัญชีที่อนุมัติแล้ว/
+role อื่น → 409, ไม่ตั้ง key → 503 — `wrangler deploy --dry-run` build ผ่าน — ทดสอบ UI ด้วย Playwright
+(stub Firebase/Worker) ผ่าน: ปุ่มเปิดหลังอัปโหลด, แสดงภาพเทียบ, เลือกต้นฉบับแล้วบันทึก `imageUrl` เป็นต้นฉบับ
+
+**ยังไม่ได้ทำ (ต้องทำเองด้วยบัญชีจริง)**: `wrangler secret put RESEND_API_KEY` / `TEACHER_NOTIFY_EMAILS`,
+`wrangler deploy` แล้วตั้ง `LSH_AI_PROXY_URL` ใน `ai-assist-config.js` และ `firebase deploy --only hosting`
+— TC-010/011/030 จะทดสอบบน production ได้หลังจากนั้น

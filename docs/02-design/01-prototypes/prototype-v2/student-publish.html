@@ -295,7 +295,7 @@ window.doRegister = async function(){
       role: 'student',
       status: 'รออนุมัติ',
     });
-    // เวอร์ชันนี้จำลองการแจ้งเตือนอาจารย์ (ไม่ได้ส่งอีเมลจริง) — อาจารย์เห็นบัญชีนี้ในหน้า admin-review-student-work.html แบบ real-time แทน
+    notifyTeachersNewAccount(cred.user); // BL-020 — อีเมลแจ้งอาจารย์ (fire-and-forget)
   }catch(e){
     console.error('สมัครสมาชิกไม่สำเร็จ', e);
     errorEl.textContent = 'สมัครไม่สำเร็จ: ' + e.message;
@@ -305,6 +305,27 @@ window.doRegister = async function(){
     registerBtn.textContent = 'สมัครสมาชิก';
   }
 };
+
+// BL-020 AC ข้อ 1 — แจ้งอาจารย์ทางอีเมลผ่าน Cloudflare Worker (/notify/new-account) หลังสมัครสำเร็จ
+// Worker อ่านข้อมูลบัญชีจาก Firestore เอง (ไม่เชื่อข้อมูลจาก client) และส่งได้ครั้งเดียวต่อบัญชี
+// ไม่ await/ไม่แสดง error ให้ผู้สมัครเห็น — ถ้าส่งไม่สำเร็จ อาจารย์ยังเห็นบัญชีนี้ในหน้า
+// admin-review-student-work.html แบบ real-time ตามเดิม (แบนเนอร์ "🔔 มีรายการรอพิจารณา")
+async function notifyTeachersNewAccount(user){
+  try{
+    if(typeof window.LSH_AI_PROXY_URL === 'undefined' || !window.LSH_AI_PROXY_URL
+      || window.LSH_AI_PROXY_URL.indexOf('YOUR_SUBDOMAIN') !== -1) return;
+    const idToken = await user.getIdToken();
+    const res = await fetch(window.LSH_AI_PROXY_URL + '/notify/new-account', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + idToken, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const data = await res.json().catch(function(){ return {}; });
+    if(!data.ok) console.warn('ส่งอีเมลแจ้งเตือนอาจารย์ไม่สำเร็จ', data.error || res.status);
+  }catch(e){
+    console.warn('ส่งอีเมลแจ้งเตือนอาจารย์ไม่สำเร็จ', e);
+  }
+}
 
 window.doLogout = async function(){
   await signOut(auth);
