@@ -76,8 +76,9 @@ jobs:
           done
       - name: Verify Worker is serving this commit's code
         run: |
-          # โค้ดชุดนี้ตอบ 404 สำหรับภาพที่ไม่มีอยู่ (โค้ดเก่าตอบ 503 "R2 bucket not configured")
-          url="https://lsh-ai-proxy.lsh-ai-proxy.workers.dev/image/community/healthcheck/none.jpg"
+          # โค้ดชุดนี้ตอบ 404 ทันทีสำหรับ key ภาพที่รูปแบบไม่ถูกต้อง โดยไม่ต้องอ่าน Firestore
+          # (โค้ดเก่าก่อนย้ายไป Firestore ตอบ 503 "R2 bucket not configured") — ไม่ขึ้นกับว่า rules deploy แล้วหรือยัง
+          url="https://lsh-ai-proxy.lsh-ai-proxy.workers.dev/image/healthcheck"
           for i in 1 2 3 4 5 6; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
             [ "$code" = "404" ] && { echo "Worker OK ($code)"; exit 0; }
