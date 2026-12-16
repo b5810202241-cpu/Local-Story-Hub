@@ -19,7 +19,7 @@
 body{margin:0;background:var(--color-paper);color:var(--color-ink);font-family:'Sarabun',sans-serif;font-size:18px;line-height:1.7;}
 #location-map{height:240px;border-radius:var(--radius-sm);border:1px solid var(--color-stone);}
 header.site{display:flex;align-items:center;justify-content:space-between;padding:var(--space-md) var(--space-xl);border-bottom:1px solid var(--color-stone);}
-.wordmark{font-weight:700;font-size:22px;color:var(--color-ink);text-decoration:none;}
+.wordmark{font-weight:700;font-size:22px;color:var(--color-ink);text-decoration:none;white-space:nowrap;}
 nav.site{display:flex;align-items:center;}
 nav.site a{margin-left:var(--space-lg);text-decoration:none;color:var(--color-ink);font-size:16px;}
 nav.site .session{margin-left:var(--space-lg);font-size:15px;color:var(--color-bark);}
@@ -65,7 +65,7 @@ textarea{min-height:80px;}
 <header class="site">
   <a class="wordmark" href="index.html">Local Story Hub</a>
   <nav class="site">
-    <a href="index.html">ผลงานที่เผยแพร่แล้ว</a>
+    <a href="index.html">หน้าแรก</a>
     <a href="admin-review-student-work.html" id="nav-admin" hidden>มุมมองอาจารย์</a>
     <span class="session" id="session-info" hidden></span>
     <button class="link-btn" id="logout-btn" onclick="doLogout()" hidden>ออกจากระบบ</button>
@@ -362,7 +362,7 @@ onAuthStateChanged(auth, async function(user){
   }
 
   const sessionInfo = document.getElementById('session-info');
-  sessionInfo.textContent = profile ? (profile.name + ' (' + profile.role + (profile.status ? ', ' + profile.status : '') + ')') : (user.email + ' (ไม่พบข้อมูลใน users)');
+  sessionInfo.textContent = profile ? (profile.name + ' (' + ({teacher:'อาจารย์',student:'นิสิต',community:'ชุมชน',tourist:'นักท่องเที่ยว'}[profile.role] || profile.role) + (profile.status && profile.status !== 'อนุมัติแล้ว' ? ', ' + profile.status : '') + ')') : (user.email + ' (ไม่พบข้อมูลใน users)');
   show('session-info');
   show('logout-btn');
 
@@ -454,7 +454,7 @@ async function loadMySubmissions(){
     const q = query(collection(db, 'LSHRequests'), where('requesterId', '==', currentProfile.id));
     const snap = await getDocs(q);
     const items = [];
-    snap.forEach(function(d){ items.push(Object.assign({ id: d.id }, d.data())); });
+    snap.forEach(function(d){ if(!window.LSH_isTestContent(d.data())) items.push(Object.assign({ id: d.id }, d.data())); }); // ซ่อนผลงานทดสอบ QA
     mySubmissions = items;
     // คำขอแก้ไขหลังเผยแพร่ของตัวเอง (เพิ่ม 2026-12-16) — หาอันล่าสุดต่อผลงาน
     const latestEdit = {};
