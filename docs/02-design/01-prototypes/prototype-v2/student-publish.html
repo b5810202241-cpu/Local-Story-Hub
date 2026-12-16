@@ -52,6 +52,10 @@ textarea{min-height:80px;}
 .status.rejected{background:#F7E0DA;color:#A13D2C;}
 .submission-item{border-bottom:1px solid var(--color-stone);padding:var(--space-sm) 0;}
 .submission-item:last-child{border-bottom:none;}
+.edit-form{background:var(--color-paper);border:1px solid var(--color-stone);border-radius:var(--radius-md);padding:var(--space-md);margin-top:var(--space-sm);}
+.edit-form label{font-size:15px;margin:var(--space-sm) 0 4px;}
+.edit-note{font-size:14px;color:var(--color-bark);margin-top:4px;}
+.btn-small{height:36px;padding:0 var(--space-md);font-size:14px;margin-top:6px;}
 .submission-reason{font-size:14px;color:#A13D2C;margin-top:2px;}
 [hidden]{display:none !important;}
 </style>
@@ -441,6 +445,8 @@ window.loadCommunityOptions = loadCommunityOptions;
 // ถูกอนุมัติ/ไม่อนุมัติแล้วหรือยัง หรือเหตุผลที่ไม่อนุมัติคืออะไร (AC ของ BL-018 ข้อ 2 กำหนดไว้ว่า
 // "ระบบไม่เผยแพร่ผลงานนั้น และแจ้งเหตุผลกลับไปยังนิสิต" — ทำแค่ครึ่งแรก ไม่เคยทำครึ่งหลัง) เพิ่ม
 // รายการ "ผลงานที่เคยส่งของคุณ" แสดงสถานะ + เหตุผลไม่อนุมัติ (ถ้ามี) ของทุกผลงานที่นิสิตคนนี้เคยส่ง
+let mySubmissions = [];
+
 async function loadMySubmissions(){
   const listEl = document.getElementById('my-submissions-list');
   const emptyEl = document.getElementById('my-submissions-empty');
@@ -449,6 +455,17 @@ async function loadMySubmissions(){
     const snap = await getDocs(q);
     const items = [];
     snap.forEach(function(d){ items.push(Object.assign({ id: d.id }, d.data())); });
+    mySubmissions = items;
+    // คำขอแก้ไขหลังเผยแพร่ของตัวเอง (เพิ่ม 2026-12-16) — หาอันล่าสุดต่อผลงาน
+    const latestEdit = {};
+    try{
+      const editSnap = await getDocs(query(collection(db, 'ContentEditRequests'), where('requesterId', '==', currentProfile.id)));
+      editSnap.forEach(function(d){
+        const r = d.data();
+        const t = r.createdAt && r.createdAt.toMillis ? r.createdAt.toMillis() : Date.now();
+        if(!latestEdit[r.contentId] || latestEdit[r.contentId].t < t) latestEdit[r.contentId] = { t: t, r: r };
+      });
+    }catch(e){ console.error('โหลดคำขอแก้ไขไม่สำเร็จ', e); }
     items.sort(function(a, b){
       const at = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
       const bt = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
@@ -461,13 +478,34 @@ async function loadMySubmissions(){
     }
     emptyEl.hidden = true;
     listEl.innerHTML = items.map(function(it){
-      const statusClass = it.status === 'อนุมัติ' ? 'approved' : (it.status === 'ไม่อนุมัติ' ? 'rejected' : 'pending');
+      const statusClass = it.status === 'อนุมัติ' ? 'approved' : ((it.status === 'ไม่อนุมัติ' || it.status === 'ลบโดยอาจารย์') ? 'rejected' : 'pending');
       const reasonHtml = (it.status === 'ไม่อนุมัติ' && it.rejectionReason)
         ? '<div class="submission-reason">เหตุผลที่ไม่อนุมัติ: ' + escapeHtml(it.rejectionReason) + '</div>'
         : '';
+      let editHtml = '';
+      if(it.status === 'อนุมัติ'){
+        const last = latestEdit[it.id] && latestEdit[it.id].r;
+        if(last && last.status === 'รอพิจารณา'){
+          editHtml = '<div class="edit-note">ส่งคำขอแก้ไขแล้ว — รออาจารย์พิจารณา</div>';
+        }else{
+          editHtml = (last && last.status === 'ไม่อนุมัติ'
+              ? '<div class="submission-reason">คำขอแก้ไขล่าสุดไม่ได้รับอนุมัติ: ' + escapeHtml(last.rejectionReason) + '</div>' : '')
+            + (last && last.status === 'อนุมัติ' ? '<div class="edit-note">คำขอแก้ไขล่าสุดได้รับอนุมัติแล้ว</div>' : '')
+            + '<button type="button" class="btn btn-secondary btn-small" onclick="toggleEditForm(\'' + escapeHtml(it.id) + '\')">ขอแก้ไขผลงาน</button>'
+            + '<div class="edit-form" id="edit-form-' + escapeHtml(it.id) + '" hidden>'
+            +   '<label for="edit-title-' + escapeHtml(it.id) + '">ชื่อผลงาน</label>'
+            +   '<input type="text" id="edit-title-' + escapeHtml(it.id) + '">'
+            +   '<label for="edit-desc-' + escapeHtml(it.id) + '">คำอธิบาย</label>'
+            +   '<textarea id="edit-desc-' + escapeHtml(it.id) + '"></textarea>'
+            +   '<div class="submission-reason" id="edit-error-' + escapeHtml(it.id) + '"></div>'
+            +   '<button type="button" class="btn btn-primary btn-small" onclick="submitEditRequest(\'' + escapeHtml(it.id) + '\')">ส่งคำขอแก้ไขให้อาจารย์</button>'
+            +   '<div class="edit-note">ผลงานที่เผยแพร่อยู่จะยังไม่เปลี่ยนจนกว่าอาจารย์จะอนุมัติ</div>'
+            + '</div>';
+        }
+      }
       return '<div class="submission-item" data-id="' + escapeHtml(it.id) + '"><strong>' + escapeHtml(it.title) + '</strong> '
-        + '<span class="status ' + statusClass + '">' + escapeHtml(it.status) + '</span>'
-        + reasonHtml + '</div>';
+        + '<span class="status ' + statusClass + '">' + escapeHtml(it.status === 'ลบโดยอาจารย์' ? 'ถูกลบออกจากการเผยแพร่' : it.status) + '</span>'
+        + reasonHtml + editHtml + '</div>';
     }).join('');
   }catch(e){
     console.error('โหลดผลงานที่เคยส่งไม่สำเร็จ', e);
@@ -476,6 +514,49 @@ async function loadMySubmissions(){
     emptyEl.textContent = 'โหลดรายการผลงานที่เคยส่งไม่สำเร็จ: ' + e.message;
   }
 }
+
+window.toggleEditForm = function(id){
+  const form = document.getElementById('edit-form-' + id);
+  const it = mySubmissions.filter(function(x){ return x.id === id; })[0];
+  if(!form || !it) return;
+  if(form.hidden){
+    document.getElementById('edit-title-' + id).value = it.title || '';
+    document.getElementById('edit-desc-' + id).value = it.Content || '';
+  }
+  form.hidden = !form.hidden;
+};
+
+// BL-023 (ขยาย 2026-12-16) — นิสิตขอแก้ไขผลงานหลังเผยแพร่ ส่งเข้าคิวเดียวกับคำขอแก้ไขของชุมชน
+window.submitEditRequest = async function(id){
+  const it = mySubmissions.filter(function(x){ return x.id === id; })[0];
+  const errEl = document.getElementById('edit-error-' + id);
+  errEl.textContent = '';
+  if(!it || it.status !== 'อนุมัติ') return;
+  const newTitle = document.getElementById('edit-title-' + id).value.trim();
+  const newDesc = document.getElementById('edit-desc-' + id).value.trim();
+  if(!newTitle){ errEl.textContent = 'กรุณากรอกชื่อผลงาน'; return; }
+  if(newTitle === (it.title || '') && newDesc === (it.Content || '')){ errEl.textContent = 'ยังไม่ได้แก้ไขอะไร'; return; }
+  try{
+    await addDoc(collection(db, 'ContentEditRequests'), {
+      targetType: 'student',
+      contentId: it.id,
+      contentTitle: it.title,
+      requesterId: currentProfile.id,
+      requesterName: currentProfile.name,
+      proposedChanges: { title: newTitle, bodyTh: newDesc },
+      originalValues: { title: it.title || '', bodyTh: it.Content || '' },
+      status: 'รอพิจารณา',
+      rejectionReason: null,
+      approverId: null,
+      approverName: null,
+      createdAt: serverTimestamp(),
+    });
+    await loadMySubmissions();
+  }catch(e){
+    console.error('ส่งคำขอแก้ไขไม่สำเร็จ', e);
+    errEl.textContent = 'ส่งคำขอแก้ไขไม่สำเร็จ: ' + e.message;
+  }
+};
 window.loadMySubmissions = loadMySubmissions;
 
 window.publishWork = async function(){
