@@ -244,14 +244,14 @@ function hasAiProxy(){
     ['ai-unavailable-caption', 'ai-unavailable-story', 'ai-unavailable-seo', 'ai-unavailable-translate'].forEach(function(id){
       document.getElementById(id).hidden = false;
     });
-    document.getElementById('upload-box').insertAdjacentHTML('beforeend', '<div class="draft-note" style="margin-top:var(--space-sm)">อัปโหลดภาพยังใช้ไม่ได้ — Worker เดียวกับ AI backend ยังไม่ได้ deploy (ดู <code>cf-worker/README.md</code>)</div>');
+    document.getElementById('upload-box').insertAdjacentHTML('beforeend', '<div class="draft-note" style="margin-top:var(--space-sm)">อัปโหลดภาพยังใช้ไม่ได้ในขณะนี้</div>');
   }
 })();
 
 // เรียก AI ผ่าน Cloudflare Worker proxy (เพิ่ม 2026-09-23, Part 3) — key ของ OpenRouter อยู่เป็น
 // Worker secret เท่านั้น ไม่เคยส่งมาถึง browser เลย log การใช้งานถูกบันทึกฝั่ง Worker เองแล้ว
 async function callAiProxy(action, payload){
-  if(!hasAiProxy()) throw new Error('AI backend ยังไม่พร้อมใช้งาน (ยังไม่ได้ deploy Cloudflare Worker หรือยังไม่ตั้งค่า URL ใน ai-assist-config.js)');
+  if(!hasAiProxy()) throw new Error('ระบบ AI ยังไม่พร้อมใช้งานในขณะนี้');
   var user = auth.currentUser;
   if(!user) throw new Error('ต้องเข้าสู่ระบบก่อนใช้งานฟีเจอร์ AI นี้');
   var idToken = await user.getIdToken();

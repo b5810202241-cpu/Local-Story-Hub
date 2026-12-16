@@ -798,12 +798,14 @@ const ACTIONS = {
 // (GET /api/v1/models — public ไม่ต้องใช้ key) เพราะรายชื่อโมเดลฟรีเปลี่ยนบ่อย แล้วลองทีละตัวตามลำดับ
 // FREE_MODEL_PREFERENCE ก่อน ถ้าตัวไหนไม่ว่าง/ถูกถอด จะสลับไปตัวถัดไปเอง
 // AI_MODEL = "a/b,c/d" → ใช้รายชื่อนั้นตรงๆ ตามลำดับ (เช่น กลับไปใช้โมเดลเสียเงินหลังเติมเครดิตแล้ว)
+// รายชื่อโมเดลฟรีที่ต้องการลองก่อน (อัปเดต 2026-12-16 — ชุดเดิม gemma-3/llama-3.3/deepseek-v3/qwen3 ถูกปลดหมดแล้ว)
+// ใช้เป็นรายชื่อสำรองด้วยตอนดึงรายการโมเดลจาก OpenRouter ไม่สำเร็จ
 const FREE_MODEL_PREFERENCE = [
-  'google/gemma-3-27b-it:free',
-  'meta-llama/llama-3.3-70b-instruct:free',
-  'deepseek/deepseek-chat-v3-0324:free',
-  'qwen/qwen3-235b-a22b:free',
-  'mistralai/mistral-small-3.2-24b-instruct:free',
+  'z-ai/glm-5.3:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'google/gemma-4-31b-it:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'google/gemma-4-26b-a4b-it:free',
 ];
 const FREE_MODEL_LIST_TTL_MS = 60 * 60 * 1000;
 const AI_TOTAL_BUDGET_MS = 30000;   // เวลารวมทุกโมเดลที่ลอง (client รอ 35 วินาที)
@@ -830,7 +832,8 @@ function rankFreeModels(models) {
 async function listFreeTextModels() {
   if (freeModelCache.ids && Date.now() - freeModelCache.at < FREE_MODEL_LIST_TTL_MS) return freeModelCache.ids;
   try {
-    const res = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(5000) });
+    // รายการโมเดลทั้งหมดใหญ่เกือบ 1 MB — ให้เวลา 10 วินาที (เดิม 5 วินาที มักหมดเวลาแล้วไปใช้รายชื่อสำรองที่ล้าสมัย)
+    const res = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const ids = rankFreeModels((await res.json()).data || []);
     if (!ids.length) throw new Error('ไม่พบโมเดลฟรี');

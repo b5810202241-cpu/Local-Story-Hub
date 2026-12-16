@@ -88,8 +88,8 @@ textarea{width:100%;min-height:96px;border:1px solid var(--color-stone);border-r
     <div class="story-box">
       <p class="story-text" id="content-body"></p>
       <div class="en-panel" id="en-panel" hidden>
-        <div class="field-error" id="translate-unavailable-note" hidden>AI backend ยังไม่พร้อมใช้งาน (ยังไม่ได้ deploy Cloudflare Worker ตามที่ระบุใน CLAUDE.md) — ยังแปลภาษาอัตโนมัติไม่ได้ในตอนนี้ ข้อความต้นฉบับภาษาไทยอ่านได้จากแท็บ "ภาษาไทย" เสมอ</div>
-        <div class="field-error" id="translate-guest-note" hidden>ต้อง<a href="#" id="translate-login-link">เข้าสู่ระบบ/สมัครบัญชี</a>ก่อน จึงจะใช้ AI แปลภาษาได้ (ป้องกันการเรียกใช้ AI ฟรีจากภายนอก) — ข้อความต้นฉบับภาษาไทยอ่านได้จากแท็บ "ภาษาไทย" โดยไม่ต้อง login เสมอ</div>
+        <div class="field-error" id="translate-unavailable-note" hidden>ระบบ AI ยังไม่พร้อมใช้งาน — ยังแปลภาษาอัตโนมัติไม่ได้ในตอนนี้ ข้อความต้นฉบับภาษาไทยอ่านได้จากแท็บ "ภาษาไทย" เสมอ</div>
+        <div class="field-error" id="translate-guest-note" hidden>ต้อง<a href="#" id="translate-login-link">เข้าสู่ระบบ/สมัครบัญชี</a>ก่อน จึงจะใช้ AI แปลภาษาได้ — ข้อความต้นฉบับภาษาไทยอ่านได้จากแท็บ "ภาษาไทย" โดยไม่ต้อง login เสมอ</div>
         <p id="translate-loading" style="display:none;color:var(--color-bark);margin:0;">🌐 กำลังแปลด้วย AI...</p>
         <div id="translate-error-box" style="display:none;">
           <p class="submit-error" id="translate-error" style="margin:0 0 var(--space-sm);"></p>
@@ -115,7 +115,7 @@ textarea{width:100%;min-height:96px;border:1px solid var(--color-stone);border-r
     <section class="reviews" id="review-form">
       <h2>รีวิวจากนักท่องเที่ยว</h2>
       <div class="login-prompt" id="review-guest-prompt" hidden>
-        ต้อง<a id="review-login-link">เข้าสู่ระบบ/สมัครบัญชี</a>ก่อน จึงจะเขียนรีวิวได้ (ตัดสินใจ 2026-08-28)
+        ต้อง<a id="review-login-link">เข้าสู่ระบบ/สมัครบัญชี</a>ก่อน จึงจะเขียนรีวิวได้
       </div>
       <div id="review-form-inner" hidden>
         <textarea id="review-text" placeholder="แบ่งปันประสบการณ์ของคุณ..."></textarea>
@@ -128,6 +128,7 @@ textarea{width:100%;min-height:96px;border:1px solid var(--color-stone);border-r
 </main>
 
 <script src="firebase-config.js"></script>
+<script src="hide-test-content.js"></script>
 <script src="ai-assist-config.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script type="module">
@@ -313,7 +314,7 @@ function hasAiProxy(){
 // เรียก AI ผ่าน Cloudflare Worker proxy (เพิ่ม 2026-09-23, Part 3) — บังคับ login ก่อนใช้เสมอ
 // (แม้เนื้อหาต้นฉบับอ่านได้แบบ public) กันคนนอกเรียกใช้ AI quota ฟรีโดยไม่ผ่านบัญชีจริง
 async function callAiProxy(action, payload){
-  if(!hasAiProxy()) throw new Error('AI backend ยังไม่พร้อมใช้งาน (ยังไม่ได้ deploy Cloudflare Worker หรือยังไม่ตั้งค่า URL ใน ai-assist-config.js)');
+  if(!hasAiProxy()) throw new Error('ระบบ AI ยังไม่พร้อมใช้งานในขณะนี้');
   if(!currentTourist) throw new Error('ต้องเข้าสู่ระบบก่อนใช้งานฟีเจอร์ AI นี้');
   var idToken = await auth.currentUser.getIdToken();
   var controller = new AbortController();
@@ -497,7 +498,7 @@ async function loadReviews(){
     );
     const snap = await getDocs(q);
     const reviews = [];
-    snap.forEach(function(d){ reviews.push(d.data()); });
+    snap.forEach(function(d){ if(!window.LSH_isTestContent(d.data())) reviews.push(d.data()); });
     renderReviews(reviews);
   }catch(e){
     console.error('โหลดรีวิวไม่สำเร็จ', e);
