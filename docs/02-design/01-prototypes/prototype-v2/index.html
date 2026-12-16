@@ -16,53 +16,338 @@
 }
 *{box-sizing:border-box;}
 body{margin:0;background:var(--color-paper);color:var(--color-ink);font-family:'Sarabun',sans-serif;font-size:18px;line-height:1.7;}
-header.site{padding:var(--space-md) var(--space-xl);border-bottom:1px solid var(--color-stone);}
-.wordmark{font-weight:700;font-size:22px;color:var(--color-ink);}
-main{max-width:680px;margin:0 auto;padding:var(--space-xl) var(--space-xl) var(--space-2xl);}
+header.site{display:flex;align-items:center;justify-content:space-between;padding:var(--space-md) var(--space-xl);border-bottom:1px solid var(--color-stone);}
+.wordmark{font-weight:700;font-size:22px;color:var(--color-ink);text-decoration:none;}
+nav.site a{margin-left:var(--space-lg);text-decoration:none;color:var(--color-ink);font-size:16px;}
+main{max-width:900px;margin:0 auto;padding:var(--space-xl) var(--space-xl) var(--space-2xl);}
 h1{font-size:32px;font-weight:600;margin:0 0 var(--space-sm);}
 p.hint{font-size:16px;color:var(--color-bark);margin:0 0 var(--space-xl);}
-.card-link{display:block;background:#fff;border:1px solid var(--color-stone);border-radius:var(--radius-md);padding:var(--space-lg);margin-bottom:var(--space-md);text-decoration:none;color:var(--color-ink);}
-.card-link h2{margin:0 0 4px;font-size:19px;color:var(--color-clay);}
-.card-link p{margin:0;font-size:15px;color:var(--color-bark);}
 .draft-note{display:inline-block;background:#F4E9D3;color:#8A6A22;font-size:13px;padding:2px 10px;border-radius:999px;margin-bottom:var(--space-lg);}
+.search-bar{margin-bottom:var(--space-xl);}
+label{display:block;font-size:16px;font-weight:600;margin-bottom:var(--space-xs);}
+select{width:100%;max-width:360px;border:1px solid var(--color-stone);border-radius:var(--radius-sm);padding:var(--space-md);font-family:inherit;font-size:18px;color:var(--color-ink);background:#fff;}
+.card{background:#fff;border:1px solid var(--color-stone);border-radius:var(--radius-md);padding:var(--space-lg);margin-bottom:var(--space-md);}
+.card h3{margin:0 0 4px;font-size:19px;}
+.card .meta{color:var(--color-bark);font-size:15px;margin-bottom:var(--space-sm);}
+.card .maps-link{color:var(--color-indigo);font-size:14px;text-decoration:none;display:inline-block;margin-top:var(--space-sm);}
+.card .maps-link:hover{text-decoration:underline;}
+.card img.cover{width:100%;max-height:320px;object-fit:cover;border-radius:var(--radius-sm);display:block;margin-bottom:var(--space-md);}
+.card .teacher-meta{background:#F4E9D3;color:#6b4f16;font-size:14px;padding:6px 10px;border-radius:var(--radius-sm);margin:var(--space-sm) 0;}
+.card.removed{opacity:.6;border-style:dashed;}
+.card .actions{margin-top:var(--space-md);display:flex;gap:var(--space-sm);flex-wrap:wrap;}
+.btn{border:none;border-radius:var(--radius-sm);padding:8px 16px;font-family:inherit;font-size:15px;cursor:pointer;}
+.btn-danger{background:#a94438;color:#fff;}
+.btn-secondary{background:var(--color-sand);color:var(--color-ink);}
+.detail-link{color:var(--color-clay);font-size:15px;text-decoration:none;margin-left:var(--space-md);}
+.teacher-banner{background:#F4E9D3;color:#6b4f16;font-size:15px;padding:var(--space-sm) var(--space-md);border-radius:var(--radius-md);margin-bottom:var(--space-lg);}
+.empty-state{color:var(--color-bark);padding:var(--space-lg);text-align:center;}
+.hero{margin-bottom:var(--space-xl);}
+.hero h1{font-size:32px;}
+nav.site{display:flex;align-items:center;gap:var(--space-md);flex-wrap:wrap;justify-content:flex-end;}
+nav.site a.nav-link{margin-left:0;}
+.btn-primary{background:var(--color-clay);color:#fff;}
+.btn-login{background:var(--color-clay);color:#fff;border:none;border-radius:var(--radius-sm);padding:8px 18px;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer;text-decoration:none;}
+.session-name{font-size:15px;color:var(--color-bark);}
+.modal-backdrop{position:fixed;inset:0;background:rgba(46,42,34,.45);display:flex;align-items:flex-start;justify-content:center;padding-top:10vh;z-index:1000;}
+.modal{background:#fff;border-radius:var(--radius-md);padding:var(--space-xl);width:min(420px,92vw);box-shadow:0 10px 30px rgba(0,0,0,.2);}
+.modal h2{margin:0 0 var(--space-md);font-size:22px;}
+.modal input{width:100%;border:1px solid var(--color-stone);border-radius:var(--radius-sm);padding:10px 12px;font-family:inherit;font-size:17px;margin-bottom:var(--space-md);}
+.modal .row{display:flex;gap:var(--space-sm);justify-content:flex-end;}
+.modal .error{color:#a94438;font-size:15px;margin-bottom:var(--space-sm);}
+.modal .register{font-size:14px;color:var(--color-bark);margin-top:var(--space-lg);border-top:1px solid var(--color-sand);padding-top:var(--space-md);}
+.modal .register a{color:var(--color-clay);}
+[hidden]{display:none !important;}
 </style>
 </head>
 <body>
 
 <header class="site">
-  <span class="wordmark">Local Story Hub</span>
+  <a class="wordmark" href="index.html">Local Story Hub</a>
+  <nav class="site">
+    <a class="nav-link" href="tourist-search-results.html">ค้นหาชุมชน</a>
+    <span class="session-name" id="session-name" hidden></span>
+    <a class="btn-login" id="workspace-link" href="#" hidden>หน้าจัดการ</a>
+    <button class="btn btn-secondary" id="logout-btn" type="button" hidden>ออกจากระบบ</button>
+    <button class="btn-login" id="login-open" type="button">เข้าสู่ระบบ</button>
+  </nav>
 </header>
 
+<div class="modal-backdrop" id="login-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="login-title">
+    <h2 id="login-title">เข้าสู่ระบบ</h2>
+    <p class="hint" style="margin-bottom:16px;">สำหรับนิสิต ชุมชน อาจารย์ และนักท่องเที่ยวที่มีบัญชีแล้ว — เพื่อลงโพสต์หรือแก้ไขผลงาน</p>
+    <form id="login-form">
+      <label for="login-email">อีเมล</label>
+      <input type="email" id="login-email" autocomplete="username" required>
+      <label for="login-password">รหัสผ่าน</label>
+      <input type="password" id="login-password" autocomplete="current-password" required>
+      <div class="error" id="login-error" hidden></div>
+      <div class="row">
+        <button class="btn btn-secondary" type="button" id="login-cancel">ยกเลิก</button>
+        <button class="btn btn-primary" type="submit" id="login-submit">เข้าสู่ระบบ</button>
+      </div>
+    </form>
+    <div class="register">
+      ยังไม่มีบัญชี? สมัครสำหรับ
+      <a href="student-publish.html">นิสิต</a> ·
+      <a href="community-register.html">ชุมชน</a> ·
+      <a href="tourist-login.html">นักท่องเที่ยว</a>
+    </div>
+  </div>
+</div>
+
 <main>
-  <h1>Local Story Hub</h1>
-  <p class="hint">แพลตฟอร์มรวบรวมและเผยแพร่เรื่องราวชุมชนโดยนิสิตนิเทศศาสตร์</p>
+  <section class="hero">
+    <h1>เรื่องราวจากชุมชน</h1>
+    <p class="hint">เรื่องราวและผลงานที่ชุมชนและนิสิตเผยแพร่แล้ว — ทุกคนเข้าชมได้โดยไม่ต้องเข้าสู่ระบบ</p>
+  </section>
+  <div class="teacher-banner" id="teacher-banner" hidden>มุมมองอาจารย์ — คุณเห็นชื่อผู้ทำและประเภทผลงาน (ผู้ใช้ทั่วไปไม่เห็น) และลบผลงานออกจากการเผยแพร่หรือกู้คืนได้</div>
 
-  <a class="card-link" href="published-works.html">
-    <h2>ผลงานที่เผยแพร่แล้ว</h2>
-    <p>ดู/ค้นหาผลงานที่อนุมัติแล้ว เปิดดูได้เลยไม่ต้อง login</p>
-  </a>
+  <div class="search-bar">
+    <label for="community-filter">ค้นหาตามสถานที่/ชุมชนที่สนใจ</label>
+    <select id="community-filter">
+      <option value="">ทั้งหมด</option>
+    </select>
+  </div>
 
-  <a class="card-link" href="student-publish.html">
-    <h2>สำหรับนิสิต — เผยแพร่ผลงาน</h2>
-    <p>เข้าสู่ระบบเพื่อส่งผลงานให้อาจารย์พิจารณา</p>
-  </a>
-
-  <a class="card-link" href="admin-review-student-work.html">
-    <h2>สำหรับอาจารย์ — ตรวจสอบผลงาน</h2>
-    <p>เข้าสู่ระบบเพื่อตรวจสอบและอนุมัติผลงานที่นิสิตส่งเข้ามา พร้อมอนุมัติบัญชี/คำขอแก้ไขข้อมูลของชุมชน</p>
-  </a>
-
-  <a class="card-link" href="community-register.html">
-    <h2>สำหรับชุมชน — จัดการข้อมูล/คอนเทนต์</h2>
-    <p>สมัคร/เข้าสู่ระบบเพื่อสร้างและเผยแพร่คอนเทนต์ของชุมชน</p>
-  </a>
-
-  <a class="card-link" href="tourist-home-consent.html">
-    <h2>สำหรับนักท่องเที่ยว — ค้นหา/รีวิว/บันทึกสถานที่โปรด</h2>
-    <p>ดูเรื่องราวโดยไม่ต้อง login ได้ทันที — สมัครบัญชีเพื่อเขียนรีวิว/บันทึกสถานที่โปรด</p>
-  </a>
+  <div id="works-list"></div>
+  <div class="empty-state" id="works-empty" style="display:none;">ยังไม่มีผลงานที่เผยแพร่แล้วตรงกับตัวกรองนี้</div>
 </main>
 
+<script src="firebase-config.js"></script>
+<script src="hide-test-content.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, query, where, onSnapshot, doc, getDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+const app = initializeApp(window.LSH_FIREBASE_CONFIG);
+const db = getFirestore(app);
+const auth = getAuth(app);
+
+const REMOVED = 'ลบโดยอาจารย์';
+// แยกเก็บตามแหล่ง แล้วรวมตอน render — ผลงานนิสิต (LSHRequests) + คอนเทนต์ชุมชน (CommunityContent)
+const sources = { student: [], community: [], studentRemoved: [], communityRemoved: [] };
+let teacher = null;            // โปรไฟล์อาจารย์ที่ login อยู่ (null = ผู้ชมทั่วไป)
+let teacherUnsubs = [];
+let currentUserProfile = null; // โปรไฟล์ users/{uid} ของผู้ที่ login (ใช้เลือกหน้าจัดการ)
+
+function escapeHtml(str){
+  const div = document.createElement('div');
+  div.textContent = str == null ? '' : str;
+  return div.innerHTML;
+}
+function safeImageUrl(u){
+  return (typeof u === 'string' && /^https:\/\//.test(u)) ? u.replace(/["'<>\s]/g, encodeURIComponent) : null;
+}
+function fromStudent(d){
+  const w = d.data();
+  return { id: d.id, kind: 'student', title: w.title, body: w.Content, community: w.community || '',
+    location: w.location || null, imageUrl: null, author: w.requesterName, status: w.status,
+    createdAt: w.createdAt, raw: w };
+}
+function fromCommunity(d){
+  const c = d.data();
+  return { id: d.id, kind: 'community', title: c.title, body: c.bodyTh || c.caption, community: c.communityName || '',
+    location: c.location || null, imageUrl: safeImageUrl(c.imageUrl), author: c.communityName, status: c.status,
+    createdAt: c.createdAt, raw: c };
+}
+function listen(key, q, mapper){
+  return onSnapshot(q, function(snapshot){
+    const items = [];
+    snapshot.forEach(function(d){
+      if(window.LSH_isTestContent(d.data())) return;
+      items.push(mapper(d));
+    });
+    sources[key] = items;
+    render();
+  }, function(err){ console.error('อ่านผลงานที่เผยแพร่แล้วไม่สำเร็จ (' + key + ')', err); });
+}
+
+function allItems(){
+  let items = sources.student.concat(sources.community);
+  if(teacher) items = items.concat(sources.studentRemoved, sources.communityRemoved);
+  items.sort(function(a, b){
+    return (b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0) - (a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0);
+  });
+  return items;
+}
+
+function refreshFilterOptions(items){
+  const select = document.getElementById('community-filter');
+  const current = select.value;
+  const names = Array.from(new Set(items.map(function(i){ return i.community; }).filter(Boolean))).sort(function(a, b){ return a.localeCompare(b, 'th'); });
+  select.innerHTML = '<option value="">ทั้งหมด</option>' + names.map(function(n){
+    return '<option value="' + escapeHtml(n) + '"' + (n === current ? ' selected' : '') + '>' + escapeHtml(n) + '</option>';
+  }).join('');
+}
+
+function render(){
+  const items = allItems();
+  refreshFilterOptions(items);
+  const filter = document.getElementById('community-filter').value;
+  const filtered = filter ? items.filter(function(w){ return w.community === filter; }) : items;
+
+  const container = document.getElementById('works-list');
+  const emptyEl = document.getElementById('works-empty');
+  if(filtered.length === 0){
+    container.innerHTML = '';
+    emptyEl.style.display = 'block';
+    return;
+  }
+  emptyEl.style.display = 'none';
+
+  container.innerHTML = filtered.map(function(w){
+    // มีพิกัดจริง (BL-010) ใช้ลิงก์ตำแหน่งแม่นยำ ไม่มีก็ fallback ไปค้นหาชื่อชุมชน
+    const mapsUrl = w.location
+      ? 'https://www.google.com/maps?q=' + w.location.latitude + ',' + w.location.longitude
+      : (w.community ? 'https://www.google.com/maps/search/' + encodeURIComponent(w.community) : null);
+    const mapsLink = mapsUrl
+      ? '<a class="maps-link" href="' + mapsUrl + '" target="_blank" rel="noopener">🗺️ ดูตำแหน่งบน Google Maps</a>'
+      : '';
+    const detailLink = w.status === REMOVED ? '' :
+      '<a class="detail-link" href="tourist-story-detail.html?type=' + w.kind + '&id=' + encodeURIComponent(w.id) + '">อ่านเรื่องราว →</a>';
+    // ชื่อผู้ทำ + ประเภท (นิสิต/ชุมชน) แสดงเฉพาะอาจารย์เท่านั้น
+    let teacherHtml = '';
+    if(teacher){
+      const kindLabel = w.kind === 'student' ? 'ผลงานนิสิต' : 'คอนเทนต์ชุมชน';
+      teacherHtml = '<div class="teacher-meta">' + kindLabel + ' · โดย: ' + escapeHtml(w.author || '-')
+        + (w.status === REMOVED ? ' · <strong>ลบออกจากการเผยแพร่แล้ว</strong>' : '') + '</div>'
+        + '<div class="actions">'
+        + (w.status === REMOVED
+            ? '<button class="btn btn-secondary" onclick="restoreWork(\'' + w.kind + '\',\'' + escapeHtml(w.id) + '\')">กู้คืนการเผยแพร่</button>'
+            : '<button class="btn btn-danger" onclick="removeWork(\'' + w.kind + '\',\'' + escapeHtml(w.id) + '\')">ลบออกจากการเผยแพร่</button>')
+        + '</div>';
+    }
+    return (
+      '<div class="card' + (w.status === REMOVED ? ' removed' : '') + '">' +
+        (w.imageUrl ? '<img class="cover" src="' + escapeHtml(w.imageUrl) + '" alt="ภาพ' + escapeHtml(w.title) + '" loading="lazy">' : '') +
+        '<h3>' + escapeHtml(w.title) + '</h3>' +
+        '<div class="meta">' + (w.community ? 'ชุมชน: ' + escapeHtml(w.community) : 'ไม่ระบุชุมชน') + '</div>' +
+        '<div>' + escapeHtml(w.body) + '</div>' +
+        mapsLink + detailLink +
+        teacherHtml +
+      '</div>'
+    );
+  }).join('');
+}
+
+// ข้อมูลสาธารณะ — ทุกคนเห็น
+listen('student', query(collection(db, 'LSHRequests'), where('status', '==', 'อนุมัติ')), fromStudent);
+listen('community', query(collection(db, 'CommunityContent'), where('status', '==', 'เผยแพร่แล้ว')), fromCommunity);
+
+onAuthStateChanged(auth, async function(user){
+  teacherUnsubs.forEach(function(u){ u(); });
+  teacherUnsubs = [];
+  teacher = null;
+  currentUserProfile = null;
+  if(user){
+    try{
+      const snap = await getDoc(doc(db, 'users', user.uid));
+      if(snap.exists()) currentUserProfile = snap.data();
+      if(snap.exists() && snap.data().role === 'teacher') teacher = Object.assign({ id: user.uid }, snap.data());
+    }catch(e){ console.error('ตรวจสอบบทบาทไม่สำเร็จ', e); }
+  }
+  await updateHeader(user);
+  document.getElementById('teacher-banner').hidden = !teacher;
+  if(teacher){
+    teacherUnsubs.push(listen('studentRemoved', query(collection(db, 'LSHRequests'), where('status', '==', REMOVED)), fromStudent));
+    teacherUnsubs.push(listen('communityRemoved', query(collection(db, 'CommunityContent'), where('status', '==', REMOVED)), fromCommunity));
+  }
+  render();
+});
+
+function ref(kind, id){ return doc(db, kind === 'student' ? 'LSHRequests' : 'CommunityContent', id); }
+
+// "ลบ" = ซ่อนจากสาธารณะ (เปลี่ยน status) ไม่ลบเอกสารจริง — กู้คืนได้
+window.removeWork = async function(kind, id){
+  if(!teacher) return;
+  if(!confirm('ลบผลงานนี้ออกจากการเผยแพร่? ผู้ใช้ทั่วไปจะไม่เห็นผลงานนี้อีก (กู้คืนได้ภายหลัง)')) return;
+  try{
+    await updateDoc(ref(kind, id), { status: REMOVED, removedBy: teacher.id, removedAt: serverTimestamp() });
+  }catch(e){ console.error('ลบผลงานไม่สำเร็จ', e); alert('ลบผลงานไม่สำเร็จ: ' + e.message); }
+};
+window.restoreWork = async function(kind, id){
+  if(!teacher) return;
+  try{
+    await updateDoc(ref(kind, id), { status: kind === 'student' ? 'อนุมัติ' : 'เผยแพร่แล้ว', removedBy: null, removedAt: null });
+  }catch(e){ console.error('กู้คืนผลงานไม่สำเร็จ', e); alert('กู้คืนผลงานไม่สำเร็จ: ' + e.message); }
+};
+
+// ---- เข้าสู่ระบบจากหน้าแรก (ปุ่มขวาบน) ----
+// หน้าแรกเปิดดูได้โดยไม่ต้อง login — login เฉพาะคนที่จะลงโพสต์/แก้ไข แล้วพาไปหน้าจัดการตามบทบาท
+const WORKSPACE = {
+  teacher: { href: 'admin-review-student-work.html', label: 'หน้าจัดการอาจารย์' },
+  student: { href: 'student-publish.html', label: 'ผลงานของฉัน / ลงผลงาน' },
+  community: { href: 'community-dashboard.html', label: 'จัดการคอนเทนต์ชุมชน' },
+};
+function workspaceFor(profile){ return profile ? WORKSPACE[profile.role] || null : null; }
+
+async function updateHeader(user){
+  const nameEl = document.getElementById('session-name');
+  const wsLink = document.getElementById('workspace-link');
+  const logoutBtn = document.getElementById('logout-btn');
+  const loginBtn = document.getElementById('login-open');
+  if(!user){
+    nameEl.hidden = true; wsLink.hidden = true; logoutBtn.hidden = true; loginBtn.hidden = false;
+    return;
+  }
+  let name = currentUserProfile && currentUserProfile.name;
+  if(!name){
+    try{
+      const t = await getDoc(doc(db, 'touristAccounts', user.uid));
+      if(t.exists()) name = t.data().displayName;
+    }catch(e){ /* ไม่ใช่นักท่องเที่ยว */ }
+  }
+  nameEl.textContent = name || user.email;
+  nameEl.hidden = false;
+  const ws = workspaceFor(currentUserProfile);
+  if(ws){ wsLink.href = ws.href; wsLink.textContent = ws.label; wsLink.hidden = false; } else { wsLink.hidden = true; }
+  logoutBtn.hidden = false;
+  loginBtn.hidden = true;
+}
+
+const modal = document.getElementById('login-modal');
+const loginError = document.getElementById('login-error');
+function openLogin(){ loginError.hidden = true; modal.hidden = false; document.getElementById('login-email').focus(); }
+function closeLogin(){ modal.hidden = true; }
+document.getElementById('login-open').addEventListener('click', openLogin);
+document.getElementById('login-cancel').addEventListener('click', closeLogin);
+modal.addEventListener('click', function(e){ if(e.target === modal) closeLogin(); });
+document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && !modal.hidden) closeLogin(); });
+document.getElementById('logout-btn').addEventListener('click', function(){ signOut(auth); });
+
+document.getElementById('login-form').addEventListener('submit', async function(e){
+  e.preventDefault();
+  const btn = document.getElementById('login-submit');
+  loginError.hidden = true;
+  btn.disabled = true; btn.textContent = 'กำลังเข้าสู่ระบบ...';
+  try{
+    const cred = await signInWithEmailAndPassword(auth,
+      document.getElementById('login-email').value.trim(),
+      document.getElementById('login-password').value);
+    let profile = null;
+    try{
+      const snap = await getDoc(doc(db, 'users', cred.user.uid));
+      if(snap.exists()) profile = snap.data();
+    }catch(err){ console.error('อ่านบทบาทไม่สำเร็จ', err); }
+    const ws = workspaceFor(profile);
+    if(ws){ window.location.href = ws.href; return; }
+    closeLogin(); // นักท่องเที่ยว — อยู่หน้าแรกต่อ
+  }catch(err){
+    const code = err && err.code || '';
+    loginError.textContent = (code.indexOf('invalid') >= 0 || code.indexOf('wrong-password') >= 0 || code.indexOf('user-not-found') >= 0)
+      ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'
+      : (code.indexOf('too-many-requests') >= 0 ? 'ลองเข้าสู่ระบบหลายครั้งเกินไป กรุณารอสักครู่' : 'เข้าสู่ระบบไม่สำเร็จ: ' + (err.message || err));
+    loginError.hidden = false;
+  }finally{
+    btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ';
+  }
+});
+
+document.getElementById('community-filter').addEventListener('change', render);
+</script>
+<script type="module" src="consent-banner.js"></script>
 <script src="ai-assist-config.js"></script>
 <script type="module" src="access-log.js"></script>
 
