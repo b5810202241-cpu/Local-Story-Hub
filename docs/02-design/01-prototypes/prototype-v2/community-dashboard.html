@@ -89,6 +89,7 @@ td{padding:var(--space-lg);border-top:1px solid var(--color-stone);font-size:18p
 </main>
 
 <script src="firebase-config.js"></script>
+<script src="hide-test-content.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, query, where, onSnapshot, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -173,7 +174,7 @@ function startListening(){
     othersContent = [];
     snapshot.forEach(function(d){
       var data = Object.assign({ id: d.id }, d.data());
-      if(data.communityId !== currentProfile.id) othersContent.push(data);
+      if(data.communityId !== currentProfile.id && !window.LSH_isTestContent(data)) othersContent.push(data);
     });
     renderOthers();
   }, function(err){ console.error('อ่านคอนเทนต์ของชุมชนอื่นไม่สำเร็จ', err); });
