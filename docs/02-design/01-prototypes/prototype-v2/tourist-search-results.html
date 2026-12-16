@@ -56,7 +56,6 @@ h1{font-size:32px;font-weight:600;margin:0 0 var(--space-md);}
     <a class="active" href="tourist-search-results.html">ค้นหาชุมชน</a>
     <a href="tourist-login.html" id="tourist-login-link">เข้าสู่ระบบ</a>
     <span id="tourist-session-info" class="consent-badge" style="display:none;"></span>
-    <span id="consent-badge" class="consent-badge">ยังไม่ตอบ Consent</span>
   </nav>
 </header>
 
@@ -66,7 +65,7 @@ h1{font-size:32px;font-weight:600;margin:0 0 var(--space-md);}
     <input type="text" id="search-input" placeholder="ค้นหาชื่อชุมชน หรือชื่อเรื่องราว" aria-label="ค้นหาแหล่งท่องเที่ยวชุมชน" oninput="filterResults()">
     <button class="btn btn-primary" onclick="filterResults()">ค้นหา</button>
   </div>
-  <p class="result-note">ผลลัพธ์จากเนื้อหาที่เผยแพร่แล้วจริงในระบบเท่านั้น (ผลงานนิสิตที่อาจารย์อนุมัติแล้ว + คอนเทนต์ที่ชุมชนเผยแพร่เอง) — ไม่ใช่รีวิวจากบุคคลภายนอก</p>
+  <p class="result-note">ผลลัพธ์จากเรื่องราวที่เผยแพร่แล้วในระบบเท่านั้น — เรื่องเล่าจากคนในพื้นที่จริง ไม่ใช่รีวิวจากบุคคลภายนอก</p>
 
   <div class="results" id="results"><p class="empty-state">กำลังโหลด...</p></div>
 </main>
@@ -129,7 +128,7 @@ function readConsent(){
 (function renderConsentBadge(){
   var c = readConsent();
   var badge = document.getElementById('consent-badge');
-  if(!c) return;
+  if(!c || !badge) return;
   badge.textContent = c.analytics_consent ? 'ยินยอมทั้งหมด ✓' : 'ปฏิเสธข้อมูลที่ไม่จำเป็น';
   badge.classList.add('answered');
 })();
@@ -207,6 +206,8 @@ async function loadResults(){
     container.innerHTML = '<div class="empty-state">โหลดข้อมูลไม่สำเร็จ ลองรีเฟรชหน้าใหม่: ' + escapeHtml(e.message) + '</div>';
     return;
   }
+  // เรื่องที่มีภาพขึ้นก่อน (sort แบบ stable — ลำดับเดิมภายในกลุ่มไม่เปลี่ยน)
+  allItems.sort(function(a, b){ return (b.imageUrl ? 1 : 0) - (a.imageUrl ? 1 : 0); });
   renderResults(allItems);
 }
 
