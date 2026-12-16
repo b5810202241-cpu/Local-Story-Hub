@@ -165,7 +165,7 @@ function startListening(){
   const ownQuery = query(collection(db, 'CommunityContent'), where('communityId', '==', currentProfile.id));
   unsubOwn = onSnapshot(ownQuery, function(snapshot){
     ownContent = [];
-    snapshot.forEach(function(d){ ownContent.push(Object.assign({ id: d.id }, d.data())); });
+    snapshot.forEach(function(d){ var data = d.data(); if(window.LSH_isTestContent(data)) return; ownContent.push(Object.assign({ id: d.id }, data)); });
     renderOwn();
   }, function(err){ console.error('อ่านคอนเทนต์ของตนเองไม่สำเร็จ', err); });
 
