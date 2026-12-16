@@ -116,7 +116,7 @@ function getRedirectTarget(){
   var target = params.get('redirect');
   // กันไม่ให้ redirect ไปนอกโฟลเดอร์นี้ (open-redirect) — ยอมรับแค่ชื่อไฟล์ .html ธรรมดา
   if(target && /^[a-zA-Z0-9_-]+\.html(\?.*)?$/.test(target)) return target;
-  return 'tourist-search-results.html';
+  return 'index.html';
 }
 
 window.showRegister = function(){

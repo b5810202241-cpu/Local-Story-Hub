@@ -67,6 +67,7 @@ nav.site a.nav-link{margin-left:0;}
     <a class="nav-link" href="tourist-search-results.html">ค้นหาชุมชน</a>
     <span class="session-name" id="session-name" hidden></span>
     <a class="btn-login" id="workspace-link" href="#" hidden>หน้าจัดการ</a>
+    <a class="nav-link" id="favorites-link" href="my-favorites.html" hidden>⭐ สถานที่โปรดของฉัน</a>
     <button class="btn btn-secondary" id="logout-btn" type="button" hidden>ออกจากระบบ</button>
     <button class="btn-login" id="login-open" type="button">เข้าสู่ระบบ</button>
   </nav>
@@ -290,15 +291,18 @@ async function updateHeader(user){
   const loginBtn = document.getElementById('login-open');
   if(!user){
     nameEl.hidden = true; wsLink.hidden = true; logoutBtn.hidden = true; loginBtn.hidden = false;
+    document.getElementById('favorites-link').hidden = true;
     return;
   }
   let name = currentUserProfile && currentUserProfile.name;
-  if(!name){
+  let isTourist = false;
+  if(!currentUserProfile){
     try{
       const t = await getDoc(doc(db, 'touristAccounts', user.uid));
-      if(t.exists()) name = t.data().displayName;
+      if(t.exists()){ isTourist = true; name = t.data().displayName; }
     }catch(e){ /* ไม่ใช่นักท่องเที่ยว */ }
   }
+  document.getElementById('favorites-link').hidden = !isTourist;
   nameEl.textContent = name || user.email;
   nameEl.hidden = false;
   const ws = workspaceFor(currentUserProfile);
