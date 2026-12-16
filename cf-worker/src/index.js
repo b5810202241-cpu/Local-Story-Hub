@@ -798,18 +798,19 @@ const ACTIONS = {
 // (GET /api/v1/models — public ไม่ต้องใช้ key) เพราะรายชื่อโมเดลฟรีเปลี่ยนบ่อย แล้วลองทีละตัวตามลำดับ
 // FREE_MODEL_PREFERENCE ก่อน ถ้าตัวไหนไม่ว่าง/ถูกถอด จะสลับไปตัวถัดไปเอง
 // AI_MODEL = "a/b,c/d" → ใช้รายชื่อนั้นตรงๆ ตามลำดับ (เช่น กลับไปใช้โมเดลเสียเงินหลังเติมเครดิตแล้ว)
-// รายชื่อโมเดลฟรีที่ต้องการลองก่อน (อัปเดต 2026-12-16 — ชุดเดิม gemma-3/llama-3.3/deepseek-v3/qwen3 ถูกปลดหมดแล้ว)
+// รายชื่อโมเดลฟรีที่ต้องการลองก่อน (อัปเดต 2026-12-16 จาก AiAssistLogs บน production —
+// nemotron-3.5-super-vl ตอบสำเร็จทุกครั้ง, glm-5.3 ไม่เคยสำเร็จจึงย้ายไปท้ายสุด)
 // ใช้เป็นรายชื่อสำรองด้วยตอนดึงรายการโมเดลจาก OpenRouter ไม่สำเร็จ
 const FREE_MODEL_PREFERENCE = [
-  'z-ai/glm-5.3:free',
   'nvidia/nemotron-3.5-super-vl:free',
   'google/gemma-4-31b-it:free',
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
   'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'z-ai/glm-5.3:free',
 ];
 const FREE_MODEL_LIST_TTL_MS = 60 * 60 * 1000;
-const AI_TOTAL_BUDGET_MS = 30000;   // เวลารวมทุกโมเดลที่ลอง (client รอ 35 วินาที)
-const AI_ATTEMPT_TIMEOUT_MS = 15000;
+const AI_TOTAL_BUDGET_MS = 45000;   // เวลารวมทุกโมเดลที่ลอง (client รอ 50 วินาที)
+const AI_ATTEMPT_TIMEOUT_MS = 25000; // nemotron (reasoning model) ใช้ 20–30 วินาทีเป็นปกติ
 const AI_MAX_ATTEMPTS = 4;
 let freeModelCache = { at: 0, ids: null };
 
@@ -867,7 +868,9 @@ async function callOpenRouterOnce(env, model, messages, timeoutMs) {
       method: 'POST',
       signal: AbortSignal.timeout(timeoutMs),
       headers: { Authorization: 'Bearer ' + env.OPENROUTER_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages }),
+      // reasoning effort ต่ำ: โมเดลแบบ reasoning ตอบเร็วขึ้นและไม่ใช้ token หมดไปกับการคิดจนคำตอบว่าง
+      // (โมเดลที่ไม่รองรับ OpenRouter จะข้ามพารามิเตอร์นี้เอง)
+      body: JSON.stringify({ model, messages, reasoning: { effort: 'low', exclude: true } }),
     });
     data = await res.json().catch(() => ({}));
   } catch (e) {
