@@ -72,7 +72,7 @@ textarea{min-height:80px;}
 
   <div id="login-view" class="step">
     <h1>เข้าสู่ระบบ</h1>
-    <p class="hint">เข้าสู่ระบบด้วยบัญชีนิสิตเพื่อส่งผลงาน (ระบบสาธิต — ดูรายชื่อ/รหัสผ่านตัวอย่างได้ที่ README ของ prototype-v2)</p>
+    <p class="hint">เข้าสู่ระบบด้วยบัญชีนิสิตเพื่อส่งผลงาน</p>
     <label for="login-email">อีเมล</label>
     <input type="email" id="login-email" placeholder="u001@example.com">
     <label for="login-password" style="margin-top:var(--space-md)">รหัสผ่าน</label>
@@ -143,7 +143,7 @@ textarea{min-height:80px;}
         <option value="">กำลังโหลดรายชื่อชุมชน...</option>
       </select>
       <div class="field-error" id="community-error">ไม่พบชุมชนที่อนุมัติแล้วในระบบขณะนี้</div>
-      <div class="info-note" id="community-info">รายชื่อชุมชนดึงจากบัญชีชุมชนจริงที่อาจารย์อนุมัติแล้วเท่านั้น (collection <code>users</code>, <code>role: 'community'</code>) — ถ้าชุมชนที่ต้องการยังไม่ขึ้นในลิสต์ แปลว่ายังไม่ได้สมัครบัญชีหรือยังไม่ผ่านการอนุมัติ</div>
+      <div class="info-note" id="community-info">รายชื่อชุมชนดึงจากบัญชีชุมชนจริงที่อาจารย์อนุมัติแล้วเท่านั้น — ถ้าชุมชนที่ต้องการยังไม่ขึ้นในลิสต์ แปลว่ายังไม่ได้สมัครบัญชีหรือยังไม่ผ่านการอนุมัติ</div>
 
       <label for="desc" style="margin-top:var(--space-md)">คำอธิบายผลงาน</label>
       <textarea id="desc" placeholder="เล่าที่มาของผลงานสั้น ๆ"></textarea>
@@ -164,7 +164,7 @@ textarea{min-height:80px;}
       <button type="button" class="btn-link" id="location-clear-btn" style="margin-top:var(--space-xs)" hidden onclick="clearLocation()">ล้างตำแหน่งที่เลือก</button>
     </div>
 
-    <div class="info-note">ℹ️ ผลงานนี้จะยังไม่เผยแพร่ให้บุคคลอื่นเห็น จนกว่าอาจารย์จะกดอนุมัติ — เวอร์ชันนี้บันทึกลง Firestore จริง (project `lsh-nammon`, collection `LSHRequests`) ตัวตนผู้ส่งมาจากบัญชีที่ login อยู่โดยตรง</div>
+    <div class="info-note">ℹ️ ผลงานนี้จะยังไม่เผยแพร่ให้บุคคลอื่นเห็น จนกว่าอาจารย์จะกดอนุมัติ</div>
 
     <div class="publish-bar">
       <span class="submit-error" id="submit-error">บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง</span>

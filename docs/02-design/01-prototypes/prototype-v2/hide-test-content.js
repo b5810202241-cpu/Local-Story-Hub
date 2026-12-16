@@ -1,0 +1,7 @@
+// ซ่อนข้อมูลทดสอบ (QA/AUTOTEST/test) ออกจากหน้าสาธารณะ — เพิ่ม 2026-12-16 ก่อน pitching
+// ข้อมูลยังอยู่ใน Firestore ครบ แค่ไม่แสดง ปิดได้โดยตั้ง window.LSH_SHOW_TEST_CONTENT = true
+window.LSH_isTestContent = function(item){
+  if(window.LSH_SHOW_TEST_CONTENT === true || !item) return false;
+  var re = /ทดสอบ|\btest\b|\bQA\b|AUTOTEST|RETEST|DEBUG/i;
+  return [item.title, item.community, item.communityName].some(function(v){ return v && re.test(String(v)); });
+};

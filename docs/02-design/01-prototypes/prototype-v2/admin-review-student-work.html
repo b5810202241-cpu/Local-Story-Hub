@@ -80,7 +80,7 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
 
   <div id="login-view" class="step">
     <h1>เข้าสู่ระบบ</h1>
-    <p class="hint">เข้าสู่ระบบด้วยบัญชีอาจารย์เพื่อตรวจสอบผลงาน (ระบบสาธิต — ดูรายชื่อ/รหัสผ่านตัวอย่างได้ที่ README ของ prototype-v2)</p>
+    <p class="hint">เข้าสู่ระบบด้วยบัญชีอาจารย์เพื่อตรวจสอบผลงาน</p>
     <label for="login-email">อีเมล</label>
     <input type="email" id="login-email" placeholder="u004@example.com">
     <label for="login-password" style="margin-top:var(--space-md)">รหัสผ่าน</label>
@@ -99,12 +99,10 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
   <div id="page-view" hidden>
     <h1>ตรวจสอบผลงานนิสิตที่รออนุมัติ</h1>
     <p class="hint">ผลงานที่นิสิตส่งเข้ามาจะเผยแพร่ได้ก็ต่อเมื่อได้รับอนุมัติจากอาจารย์ที่นี่เท่านั้น</p>
-    <div class="draft-note">DRAFT — เวอร์ชันนี้อ่าน/เขียนข้อมูลจาก Firestore จริง (project `lsh-nammon`, collection `LSHRequests`) แบบ real-time ผ่านบัญชี Firebase Authentication จริง — ปุ่มอนุมัติ/ไม่อนุมัติแสดงเฉพาะเมื่อ login ด้วยบทบาทอาจารย์เท่านั้น</div>
 
     <div class="notify-banner" id="notify-banner" hidden></div>
 
     <h2>บัญชีผู้ใช้ใหม่ที่รออนุมัติ (นิสิต + ชุมชน)</h2>
-    <div class="draft-note">DRAFT — เวอร์ชันนี้จำลองการแจ้งเตือน (ยังไม่ได้ส่งอีเมลจริงถึงอาจารย์) ด้วยแบนเนอร์ด้านบนแทน</div>
     <div id="pending-accounts-list"></div>
     <div class="empty-state" id="pending-accounts-empty" style="display:none;">ยังไม่มีบัญชีผู้ใช้ใหม่รอการอนุมัติในขณะนี้</div>
 

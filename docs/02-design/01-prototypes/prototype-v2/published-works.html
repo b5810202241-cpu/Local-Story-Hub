@@ -48,7 +48,6 @@ select{width:100%;max-width:360px;border:1px solid var(--color-stone);border-rad
 <main>
   <h1>ผลงานนิสิตที่เผยแพร่แล้ว</h1>
   <p class="hint">ดูและค้นหาผลงานนิสิตนิเทศศาสตร์ที่ได้รับการอนุมัติแล้ว — ไม่ต้องเข้าสู่ระบบ</p>
-  <div class="draft-note">DRAFT — เวอร์ชันนี้อ่านข้อมูลจาก Firestore จริง (project `lsh-nammon`, collection `LSHRequests`) แบบ real-time โดยไม่ต้อง login (public read เฉพาะสถานะ "อนุมัติ" เท่านั้น)</div>
 
   <div class="search-bar">
     <label for="community-filter">ค้นหาตามสถานที่/ชุมชนที่สนใจ</label>
@@ -65,6 +64,7 @@ select{width:100%;max-width:360px;border:1px solid var(--color-stone);border-rad
 </main>
 
 <script src="firebase-config.js"></script>
+<script src="hide-test-content.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, query, where, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -117,6 +117,7 @@ const q = query(collection(db, 'LSHRequests'), where('status', '==', 'อนุ�
 onSnapshot(q, function(snapshot){
   allWorks = [];
   snapshot.forEach(function(docSnap){
+    if(window.LSH_isTestContent(docSnap.data())) return;
     allWorks.push(Object.assign({ id: docSnap.id }, docSnap.data()));
   });
   render();

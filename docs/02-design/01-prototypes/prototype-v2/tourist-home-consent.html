@@ -62,6 +62,7 @@ main{max-width:960px;margin:0 auto;padding:var(--space-3xl) var(--space-xl) var(
 </main>
 
 <script src="firebase-config.js"></script>
+<script src="hide-test-content.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -114,10 +115,12 @@ async function loadPreview(){
     ]);
     studentSnap.forEach(function(d){
       const data = d.data();
+      if(window.LSH_isTestContent(data)) return;
       items.push({ id: d.id, type: 'student', title: data.title, communityName: data.community || 'ไม่ระบุชุมชน' });
     });
     communitySnap.forEach(function(d){
       const data = d.data();
+      if(window.LSH_isTestContent(data)) return;
       items.push({ id: d.id, type: 'community', title: data.title, communityName: data.communityName });
     });
   }catch(e){

@@ -72,6 +72,7 @@ h1{font-size:32px;font-weight:600;margin:0 0 var(--space-md);}
 </main>
 
 <script src="firebase-config.js"></script>
+<script src="hide-test-content.js"></script>
 <script src="ai-assist-config.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -180,6 +181,7 @@ async function loadResults(){
     allItems = [];
     studentSnap.forEach(function(d){
       const data = d.data();
+      if(window.LSH_isTestContent(data)) return;
       allItems.push({
         id: d.id, type: 'student', title: data.title,
         communityName: data.community || 'ไม่ระบุชุมชน',
@@ -190,6 +192,7 @@ async function loadResults(){
     });
     communitySnap.forEach(function(d){
       const data = d.data();
+      if(window.LSH_isTestContent(data)) return;
       allItems.push({
         id: d.id, type: 'community', title: data.title,
         communityName: data.communityName,
