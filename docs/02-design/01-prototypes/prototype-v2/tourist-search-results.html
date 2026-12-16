@@ -94,7 +94,7 @@ function hasAiProxy(){
 // เรียก AI ผ่าน Cloudflare Worker proxy — pattern เดียวกับ tourist-story-detail.html/
 // community-create-content.html (บังคับ login ก่อนใช้เสมอ กันเรียกใช้ AI quota ฟรีจากภายนอก)
 async function callAiProxy(action, payload){
-  if(!hasAiProxy()) throw new Error('AI backend ยังไม่พร้อมใช้งาน (ยังไม่ได้ deploy Cloudflare Worker หรือยังไม่ตั้งค่า URL ใน ai-assist-config.js)');
+  if(!hasAiProxy()) throw new Error('ระบบ AI ยังไม่พร้อมใช้งานในขณะนี้');
   if(!currentTourist) throw new Error('ต้องเข้าสู่ระบบก่อนใช้งานฟีเจอร์ AI นี้');
   var idToken = await auth.currentUser.getIdToken();
   var controller = new AbortController();

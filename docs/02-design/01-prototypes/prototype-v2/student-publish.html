@@ -152,7 +152,7 @@ textarea{min-height:80px;}
       <label for="desc" style="margin-top:var(--space-md)">คำอธิบายผลงาน</label>
       <textarea id="desc" placeholder="เล่าที่มาของผลงานสั้น ๆ"></textarea>
       <button type="button" class="btn btn-secondary" id="ai-assist-btn" style="margin-top:var(--space-sm)" onclick="aiAssistDesc()">✨ AI ช่วยปรับปรุงคำอธิบายผลงาน</button>
-      <div class="draft-note" id="ai-assist-unavailable" hidden>AI backend (Cloudflare Worker) ยังไม่ได้ deploy หรือยังไม่ได้ตั้งค่า URL จริงใน <code>ai-assist-config.js</code> (ดู <code>cf-worker/README.md</code>)</div>
+      <div class="draft-note" id="ai-assist-unavailable" hidden>ระบบ AI ยังไม่พร้อมใช้งานในขณะนี้</div>
       <div id="ai-assist-box" hidden style="margin-top:var(--space-sm)">
         <span class="ai-badge" id="ai-assist-label">🤖 ข้อเสนอจาก AI — โปรดตรวจสอบก่อนยืนยัน</span>
         <div class="info-note" id="ai-assist-result"></div>
@@ -624,7 +624,7 @@ async function callAiProxy(action, payload){
   var hasProxy = typeof window.LSH_AI_PROXY_URL !== 'undefined'
     && window.LSH_AI_PROXY_URL
     && window.LSH_AI_PROXY_URL.indexOf('YOUR_SUBDOMAIN') === -1;
-  if(!hasProxy) throw new Error('AI backend ยังไม่พร้อมใช้งาน (ยังไม่ได้ deploy Cloudflare Worker หรือยังไม่ตั้งค่า URL ใน ai-assist-config.js)');
+  if(!hasProxy) throw new Error('ระบบ AI ยังไม่พร้อมใช้งานในขณะนี้');
   var user = auth.currentUser;
   if(!user) throw new Error('ต้องเข้าสู่ระบบก่อนใช้งานฟีเจอร์ AI นี้');
   var idToken = await user.getIdToken();

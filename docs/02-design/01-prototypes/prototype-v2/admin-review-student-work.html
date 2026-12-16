@@ -111,7 +111,7 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
     <div class="empty-state" id="pending-edits-empty" style="display:none;">ยังไม่มีคำขอแก้ไขรอพิจารณาในขณะนี้</div>
 
     <h2>คอนเทนต์ชุมชนที่เผยแพร่แล้ว</h2>
-    <p class="hint" style="margin:0 0 var(--space-md)">ชุมชนเผยแพร่คอนเทนต์ใหม่ได้เองทันทีโดยไม่ต้องรออนุมัติ (BL-023) — รายการนี้ให้อาจารย์ติดตามดูได้ ถ้าชุมชนต้องการแก้ไขคอนเทนต์ที่เผยแพร่แล้ว คำขอจะขึ้นในหัวข้อคำขอแก้ไขด้านบน — อาจารย์ลบผลงานออกจากการเผยแพร่ได้ที่หน้า <a href="index.html">ผลงานที่เผยแพร่แล้ว</a></p>
+    <p class="hint" style="margin:0 0 var(--space-md)">ชุมชนเผยแพร่คอนเทนต์ใหม่ได้เองทันทีโดยไม่ต้องรออนุมัติ — รายการนี้ให้อาจารย์ติดตามดูได้ ถ้าชุมชนต้องการแก้ไขคอนเทนต์ที่เผยแพร่แล้ว คำขอจะขึ้นในหัวข้อคำขอแก้ไขด้านบน — อาจารย์ลบผลงานออกจากการเผยแพร่ได้ที่<a href="index.html">หน้าแรก</a></p>
     <table>
       <thead>
         <tr><th style="width:120px">ภาพ</th><th>ชื่อคอนเทนต์</th><th>ชุมชน</th><th>เผยแพร่เมื่อ</th><th></th></tr>
@@ -121,11 +121,11 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
     <div class="empty-state" id="community-content-empty" style="display:none;">ยังไม่มีคอนเทนต์ชุมชนที่เผยแพร่แล้ว</div>
 
     <h2>AI สรุปภาพรวมผลงานที่รอพิจารณา</h2>
-    <p class="hint" style="margin:0 0 var(--space-md)">อ่านผลงานที่รอพิจารณาทั้งหมด สรุปภาพรวมให้อ่านง่ายก่อนตรวจทีละชิ้น แล้วบันทึกสรุปนี้ลง Firestore (collection <code>AiSummaries</code>) พร้อมจด log การทำงานไว้</p>
+    <p class="hint" style="margin:0 0 var(--space-md)">อ่านผลงานที่รอพิจารณาทั้งหมด สรุปภาพรวมให้อ่านง่ายก่อนตรวจทีละชิ้น และเก็บสรุปไว้ในระบบ</p>
     <button type="button" class="btn btn-primary" id="ai-summary-btn" onclick="aiSummarizePending()">🤖 ให้ AI สรุปภาพรวมผลงานที่รอพิจารณา</button>
-    <div class="draft-note" id="ai-summary-unavailable" hidden>AI backend (Cloudflare Worker) ยังไม่ได้ deploy หรือยังไม่ได้ตั้งค่า URL จริงใน <code>ai-assist-config.js</code> (ดู <code>cf-worker/README.md</code>)</div>
+    <div class="draft-note" id="ai-summary-unavailable" hidden>ระบบ AI ยังไม่พร้อมใช้งานในขณะนี้</div>
     <div id="ai-summary-box" hidden style="margin:var(--space-md) 0">
-      <span class="ai-badge" id="ai-summary-label">🤖 สรุปโดย AI — โปรดตรวจสอบก่อนใช้งาน (บันทึกลง Firestore แล้ว)</span>
+      <span class="ai-badge" id="ai-summary-label">🤖 สรุปโดย AI — โปรดตรวจสอบก่อนใช้งาน</span>
       <div class="card" id="ai-summary-result" style="white-space:pre-wrap"></div>
     </div>
 
@@ -151,15 +151,15 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
     </table>
     <div class="empty-state" id="edits-reviewed-empty" style="display:none;">ยังไม่มีประวัติคำขอแก้ไขที่พิจารณาแล้ว</div>
 
-    <h2>Access Log (BL-014)</h2>
-    <p class="hint" style="margin:0 0 var(--space-md)">บันทึกการเข้าใช้งานระบบตามพ.ร.บ. คอมพิวเตอร์ — เข้าถึงได้เฉพาะ Data Controller (อาจารย์ที่ปรึกษาโครงการ) เท่านั้น (ดู <code>firestore.rules</code>) เก็บไว้อย่างน้อย 90 วันแล้วลบอัตโนมัติด้วย Firestore TTL policy — แสดง 50 รายการล่าสุด</p>
+    <h2>บันทึกการเข้าใช้งาน (Access Log)</h2>
+    <p class="hint" style="margin:0 0 var(--space-md)">บันทึกการเข้าใช้งานระบบตามพ.ร.บ. คอมพิวเตอร์ — เข้าถึงได้เฉพาะ Data Controller (อาจารย์ที่ปรึกษาโครงการ) เท่านั้น เก็บไว้อย่างน้อย 90 วัน — แสดง 50 รายการล่าสุด</p>
     <table>
       <thead>
         <tr><th>เวลา</th><th>Action</th><th>ผู้ใช้ (uid)</th><th>IP Address</th></tr>
       </thead>
       <tbody id="access-log-body"></tbody>
     </table>
-    <div class="empty-state" id="access-log-empty" style="display:none;">ยังไม่มี Access Log (Worker ยังไม่ได้ deploy หรือยังไม่มีคนเข้าเว็บหลัง deploy)</div>
+    <div class="empty-state" id="access-log-empty" style="display:none;">ยังไม่มีบันทึกการเข้าใช้งาน</div>
   </div>
 </main>
 
@@ -200,7 +200,7 @@ async function callAiProxy(action, payload){
   var hasProxy = typeof window.LSH_AI_PROXY_URL !== 'undefined'
     && window.LSH_AI_PROXY_URL
     && window.LSH_AI_PROXY_URL.indexOf('YOUR_SUBDOMAIN') === -1;
-  if(!hasProxy) throw new Error('AI backend ยังไม่พร้อมใช้งาน (ยังไม่ได้ deploy Cloudflare Worker หรือยังไม่ตั้งค่า URL ใน ai-assist-config.js)');
+  if(!hasProxy) throw new Error('ระบบ AI ยังไม่พร้อมใช้งานในขณะนี้');
   var user = auth.currentUser;
   if(!user) throw new Error('ต้องเข้าสู่ระบบก่อนใช้งานฟีเจอร์ AI นี้');
   var idToken = await user.getIdToken();
@@ -364,7 +364,7 @@ function updateNotifyBanner(){
   const total = latestPendingAccounts.length + latestPendingEdits.length;
   if(total === 0){ banner.hidden = true; return; }
   banner.hidden = false;
-  banner.textContent = '🔔 มีรายการรอพิจารณา ' + total + ' รายการ (บัญชีใหม่ ' + latestPendingAccounts.length + ', คำขอแก้ไขข้อมูลชุมชน ' + latestPendingEdits.length + ') — จำลองการแจ้งเตือน ยังไม่ได้ส่งอีเมลจริง';
+  banner.textContent = '🔔 มีรายการรอพิจารณา ' + total + ' รายการ (บัญชีใหม่ ' + latestPendingAccounts.length + ', คำขอแก้ไข ' + latestPendingEdits.length + ')';
 }
 
 function renderPendingAccounts(accounts){
@@ -410,6 +410,7 @@ function startListeningAccounts(){
   unsubscribeAccounts = onSnapshot(q, function(snapshot){
     const accounts = [];
     snapshot.forEach(function(docSnap){
+      if(window.LSH_isTestContent(docSnap.data())) return; // ซ่อนบัญชีทดสอบ QA
       accounts.push(Object.assign({ id: docSnap.id }, docSnap.data()));
     });
     latestPendingAccounts = accounts;
@@ -504,7 +505,11 @@ function startListeningAccessLog(){
 function startListeningEdits(){
   unsubscribeEdits = onSnapshot(collection(db, 'ContentEditRequests'), function(snapshot){
     const all = [];
-    snapshot.forEach(function(docSnap){ all.push(Object.assign({ id: docSnap.id }, docSnap.data())); });
+    snapshot.forEach(function(docSnap){
+      const item = Object.assign({ id: docSnap.id }, docSnap.data());
+      if(window.LSH_isTestContent(item)) return; // ซ่อนคำขอทดสอบ QA
+      all.push(item);
+    });
     const pending = all.filter(function(r){ return r.status === 'รอพิจารณา'; });
     const reviewed = all.filter(function(r){ return r.status === 'อนุมัติ' || r.status === 'ไม่อนุมัติ'; });
     latestPendingEdits = pending;
@@ -657,6 +662,7 @@ function startListening(){
   unsubscribeSnapshot = onSnapshot(collection(db, 'LSHRequests'), function(snapshot){
     const all = [];
     snapshot.forEach(function(docSnap){
+      if(window.LSH_isTestContent(docSnap.data())) return; // ซ่อนผลงานทดสอบ QA
       all.push(Object.assign({ id: docSnap.id }, docSnap.data()));
     });
     var pending = all.filter(function(w){ return w.status === 'รอพิจารณา'; });
@@ -762,7 +768,7 @@ window.aiSummarizePending = async function(){
         createdAt: serverTimestamp(),
       }),
       10000,
-      'บันทึกสรุปลง Firestore ไม่สำเร็จ (หมดเวลารอเกิน 10 วินาที)'
+      'บันทึกสรุปไม่สำเร็จ (หมดเวลารอเกิน 10 วินาที)'
     );
   }catch(e){
     console.error('AI summarize failed', e);
