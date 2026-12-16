@@ -518,6 +518,12 @@ async function handleImageEnhance(request, env, ctx, cors) {
     return json({ ok: false, error: 'ยืนยันตัวตนไม่สำเร็จ: ' + e.message }, 401, cors);
   }
 
+  // ปิดชั่วคราว (2026-12-16): ไม่มีโมเดลสร้างภาพที่ใช้ฟรีได้ และยังไม่เติมเครดิต OpenRouter —
+  // เปิดคืนได้โดยตั้ง AI_IMAGE_ENHANCE_ENABLED = "true" ใน wrangler.toml (+ ตั้งค่าใน ai-assist-config.js)
+  if (String(env.AI_IMAGE_ENHANCE_ENABLED || 'false').toLowerCase() !== 'true') {
+    return json({ ok: false, error: 'ฟีเจอร์ AI ปรับภาพปิดใช้งานชั่วคราว' }, 503, cors);
+  }
+
   if (!env.OPENROUTER_API_KEY) {
     return json({ ok: false, error: 'AI backend ยังไม่ได้ตั้งค่า OPENROUTER_API_KEY (ผู้ดูแลระบบต้องรัน wrangler secret put)' }, 503, cors);
   }
@@ -787,31 +793,124 @@ const ACTIONS = {
   },
 };
 
-async function callOpenRouter(env, messages) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 20000);
+// ---- AI ข้อความ: ใช้โมเดลฟรีของ OpenRouter (ตัดสินใจ 2026-12-16 — ยังไม่เติมเครดิต) ----
+// AI_MODEL = "free" (ค่าเริ่มต้น) → Worker ดึงรายชื่อโมเดล ":free" ที่ OpenRouter เปิดอยู่จริงตอนนั้น
+// (GET /api/v1/models — public ไม่ต้องใช้ key) เพราะรายชื่อโมเดลฟรีเปลี่ยนบ่อย แล้วลองทีละตัวตามลำดับ
+// FREE_MODEL_PREFERENCE ก่อน ถ้าตัวไหนไม่ว่าง/ถูกถอด จะสลับไปตัวถัดไปเอง
+// AI_MODEL = "a/b,c/d" → ใช้รายชื่อนั้นตรงๆ ตามลำดับ (เช่น กลับไปใช้โมเดลเสียเงินหลังเติมเครดิตแล้ว)
+const FREE_MODEL_PREFERENCE = [
+  'google/gemma-3-27b-it:free',
+  'meta-llama/llama-3.3-70b-instruct:free',
+  'deepseek/deepseek-chat-v3-0324:free',
+  'qwen/qwen3-235b-a22b:free',
+  'mistralai/mistral-small-3.2-24b-instruct:free',
+];
+const FREE_MODEL_LIST_TTL_MS = 60 * 60 * 1000;
+const AI_TOTAL_BUDGET_MS = 30000;   // เวลารวมทุกโมเดลที่ลอง (client รอ 35 วินาที)
+const AI_ATTEMPT_TIMEOUT_MS = 15000;
+const AI_MAX_ATTEMPTS = 4;
+let freeModelCache = { at: 0, ids: null };
+
+function isFreeTextModel(m) {
+  if (!m || typeof m.id !== 'string' || !m.id.endsWith(':free')) return false;
+  const arch = m.architecture || {};
+  const out = arch.output_modalities || ['text'];
+  const inp = arch.input_modalities || ['text'];
+  return out.includes('text') && inp.includes('text');
+}
+
+function rankFreeModels(models) {
+  const ids = models.filter(isFreeTextModel)
+    .sort((a, b) => (b.context_length || 0) - (a.context_length || 0))
+    .map((m) => m.id);
+  const preferred = FREE_MODEL_PREFERENCE.filter((id) => ids.includes(id));
+  return preferred.concat(ids.filter((id) => !preferred.includes(id)));
+}
+
+async function listFreeTextModels() {
+  if (freeModelCache.ids && Date.now() - freeModelCache.at < FREE_MODEL_LIST_TTL_MS) return freeModelCache.ids;
   try {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        Authorization: 'Bearer ' + env.OPENROUTER_API_KEY,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ model: env.AI_MODEL || 'google/gemini-2.5-flash-lite', messages }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + res.status));
-    return data.choices[0].message.content.trim();
-  } finally {
-    clearTimeout(timeoutId);
+    const res = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const ids = rankFreeModels((await res.json()).data || []);
+    if (!ids.length) throw new Error('ไม่พบโมเดลฟรี');
+    freeModelCache = { at: Date.now(), ids };
+    return ids;
+  } catch (e) {
+    console.error('listFreeTextModels failed — ใช้รายชื่อสำรอง', e && e.message);
+    return freeModelCache.ids || FREE_MODEL_PREFERENCE;
   }
+}
+
+async function resolveTextModels(env) {
+  const cfg = String(env.AI_MODEL || 'free').split(',').map((x) => x.trim()).filter(Boolean);
+  if (cfg.length === 1 && cfg[0] === 'free') return listFreeTextModels();
+  return cfg;
+}
+
+// โมเดลบางตัว (เช่น reasoning model) ใส่ความคิดไว้ใน <think>…</think> — ตัดทิ้งก่อนส่งให้ผู้ใช้
+function cleanModelText(text) {
+  return String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+}
+
+class AiError extends Error {
+  constructor(message, retryable) { super(message); this.retryable = retryable; }
+}
+
+async function callOpenRouterOnce(env, model, messages, timeoutMs) {
+  let res, data;
+  try {
+    res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { Authorization: 'Bearer ' + env.OPENROUTER_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages }),
+    });
+    data = await res.json().catch(() => ({}));
+  } catch (e) {
+    throw new AiError(e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'timeout' : String(e && e.message || e), true);
+  }
+  if (!res.ok || data.error) {
+    const msg = (data.error && data.error.message) || ('HTTP ' + res.status);
+    const code = res.ok ? Number(data.error && data.error.code) || 0 : res.status;
+    // โควตาโมเดลฟรีรายวันของทั้งบัญชีหมด — ลองโมเดลอื่นก็ไม่ช่วย
+    if (code === 429 && /per-day|per day|daily/i.test(msg)) {
+      throw new AiError('โควตา AI ฟรีของวันนี้ใช้ครบแล้ว ลองใหม่พรุ่งนี้ (หรือผู้ดูแลระบบเติมเครดิต OpenRouter)', false);
+    }
+    if (code === 401 || code === 402 || code === 403) throw new AiError(msg, false);
+    throw new AiError(msg, true);
+  }
+  const text = cleanModelText(data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content);
+  if (!text) throw new AiError('AI ตอบกลับว่างเปล่า', true);
+  return { text, model: data.model || model };
+}
+
+// คืน { text, model } — model คือโมเดลที่ตอบจริง (บันทึกลง AiAssistLogs)
+async function callOpenRouter(env, messages) {
+  const candidates = (await resolveTextModels(env)).slice(0, AI_MAX_ATTEMPTS);
+  const deadline = Date.now() + AI_TOTAL_BUDGET_MS;
+  let lastError = null;
+  for (const model of candidates) {
+    const remaining = deadline - Date.now();
+    if (remaining < 3000) break;
+    try {
+      return await callOpenRouterOnce(env, model, messages, Math.min(AI_ATTEMPT_TIMEOUT_MS, remaining));
+    } catch (e) {
+      console.error('AI model failed', model, e.message);
+      lastError = e;
+      if (!e.retryable) throw e;
+    }
+  }
+  if (lastError && lastError.message === 'timeout') {
+    throw new AiError('หมดเวลารอคำตอบจาก AI (โมเดลฟรีอาจคนใช้เยอะ) ลองใหม่อีกครั้ง', false);
+  }
+  throw new AiError('AI ฟรีไม่ว่างในขณะนี้ ลองใหม่อีกครั้งในอีกสักครู่' + (lastError ? ' (' + lastError.message + ')' : ''), false);
 }
 
 // บันทึก log การเรียก AI ทุกครั้งลง Firestore (collection AiAssistLogs) ผ่าน REST API โดยใช้
 // ID token ของผู้เรียกเอง — ใช้ rule เดิมที่อนุญาตให้ผู้ใช้ที่ login สร้าง log ของตัวเองอยู่แล้ว
 // ไม่ await ผลลัพธ์นี้ในผู้เรียก (fire-and-forget เหมือน pattern เดิมของ client-side)
-async function logAiAssistUse(env, idToken, uid, action, payload, result, error) {
+async function logAiAssistUse(env, idToken, uid, action, payload, result, error, model) {
   try {
     const url = 'https://firestore.googleapis.com/v1/projects/' + env.FIREBASE_PROJECT_ID
       + '/databases/(default)/documents/AiAssistLogs';
@@ -821,7 +920,7 @@ async function logAiAssistUse(env, idToken, uid, action, payload, result, error)
       success: { booleanValue: !error },
       resultText: result ? { stringValue: result.slice(0, 4000) } : { nullValue: null },
       errorMessage: error ? { stringValue: String(error).slice(0, 1000) } : { nullValue: null },
-      model: { stringValue: env.AI_MODEL || 'google/gemini-2.5-flash-lite' },
+      model: { stringValue: model || (action === 'enhance-image' ? (env.AI_IMAGE_MODEL || DEFAULT_IMAGE_MODEL) : (env.AI_MODEL || 'free')) },
       createdAt: { timestampValue: new Date().toISOString() },
     };
     await fetch(url, {
@@ -939,15 +1038,15 @@ export default {
 
     const messages = spec.buildMessages(payload);
     try {
-      const result = await callOpenRouter(env, messages);
+      const { text: result, model } = await callOpenRouter(env, messages);
       // fire-and-forget แบบไม่ block response — แต่ต้องใช้ ctx.waitUntil() เสมอ ไม่งั้น Cloudflare
       // Workers จะฆ่า promise นี้ทิ้งทันทีที่ response ถูกส่งกลับไปแล้ว (พบบั๊กนี้จริงตอนทดสอบ:
       // ยิง request ตรงๆ ทีละครั้งแล้วรอ log ก่อนค่อยยิงต่อ เขียนสำเร็จ แต่ยิงรัวๆ จาก browser จริง
       // ไม่เขียนเลยสักครั้ง — สาเหตุคือ isolate ถูกฆ่าก่อน fetch() ไป Firestore เสร็จ)
-      ctx.waitUntil(logAiAssistUse(env, idToken, uid, action, payload, result, null));
+      ctx.waitUntil(logAiAssistUse(env, idToken, uid, action, payload, result, null, model));
       return json({ ok: true, result }, 200, cors);
     } catch (e) {
-      const message = e.name === 'AbortError' ? 'หมดเวลารอคำตอบจาก AI (เกิน 20 วินาที) ลองใหม่อีกครั้ง' : e.message;
+      const message = e.message;
       ctx.waitUntil(logAiAssistUse(env, idToken, uid, action, payload, null, message));
       return json({ ok: false, error: message }, 502, cors);
     }

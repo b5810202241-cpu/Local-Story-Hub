@@ -30,6 +30,19 @@ Firebase (Cloud Functions บังคับต้องอัปเกรดเ
 
 | `enhance-image` | ชุมชน (`community-create-content.html`) | `{ imageUrl }` — URL จาก `/upload-image` ของผู้เรียกเองเท่านั้น | FR-1.1 (BL-001) — ดูหัวข้อด้านล่าง |
 
+### โมเดล AI ที่ใช้ (เปลี่ยน 2026-12-16 — ใช้โมเดลฟรี)
+
+บัญชี OpenRouter ของโปรเจกต์ยังไม่เติมเครดิต จึงตั้ง `AI_MODEL = "free"` ใน `wrangler.toml`:
+Worker ดึงรายชื่อโมเดล `:free` ที่ OpenRouter เปิดอยู่จริง (`GET /api/v1/models`, cache 1 ชั่วโมง) แล้วลองทีละตัว
+(ตามลำดับ `FREE_MODEL_PREFERENCE` ก่อน, สูงสุด 4 ตัว, รวมไม่เกิน 30 วินาที) — ตัวไหนไม่ว่าง/ถูกถอด/ตอบว่างจะสลับไปตัวถัดไปเอง
+โมเดลที่ตอบจริงถูกบันทึกในช่อง `model` ของ `AiAssistLogs` — ข้อจำกัดของโมเดลฟรี: จำนวนครั้งต่อวันจำกัด (ทั้งบัญชี)
+ถ้าโควตาวันนั้นหมดผู้ใช้จะเห็น "โควตา AI ฟรีของวันนี้ใช้ครบแล้ว"
+**กลับไปใช้โมเดลเสียเงิน** (หลังเติมเครดิต): ตั้ง `AI_MODEL = "google/gemini-2.5-flash-lite"` (ใส่หลายตัวคั่นด้วย `,` ได้)
+
+**AI ปรับภาพปิดไว้ชั่วคราว** (ไม่มีโมเดลสร้างภาพฟรี): `AI_IMAGE_ENHANCE_ENABLED = "false"` ใน `wrangler.toml`
+(endpoint ตอบ 503) และ `window.LSH_AI_IMAGE_ENHANCE_ENABLED = false` ใน `ai-assist-config.js` (ซ่อนปุ่ม) —
+เปิดคืนหลังเติมเครดิต: ตั้งทั้งสองค่าเป็น true แล้ว merge เข้า main
+
 ### `POST /ai/enhance-image` (เพิ่ม 2026-12-16 — BL-001 / FR-1.1 AI ปรับภาพให้สวย)
 
 - รับ `{ imageUrl }` ที่ต้องเป็น URL `https://<worker>/image/community/<uid ของผู้เรียก>/...` เท่านั้น

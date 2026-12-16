@@ -4,9 +4,13 @@ compatibility_date = "2024-11-01"
 
 [vars]
 FIREBASE_PROJECT_ID = "lsh-nammon"
-AI_MODEL = "google/gemini-2.5-flash-lite"
+# "free" = ใช้โมเดลฟรีของ OpenRouter (Worker เลือกตัวที่ยังเปิดอยู่เองและสลับอัตโนมัติถ้าตัวไหนไม่ว่าง)
+# ถ้าเติมเครดิตแล้วอยากกลับไปใช้โมเดลเสียเงิน: AI_MODEL = "google/gemini-2.5-flash-lite"
+AI_MODEL = "free"
 # BL-001 — image-output model used by /ai/enhance-image (charged per generated image on OpenRouter).
 AI_IMAGE_MODEL = "google/gemini-2.5-flash-image"
+# ปิดไว้ก่อน (ไม่มีโมเดลสร้างภาพฟรี) — เปิดคืน: ตั้งเป็น "true" + LSH_AI_IMAGE_ENHANCE_ENABLED = true ใน ai-assist-config.js
+AI_IMAGE_ENHANCE_ENABLED = "false"
 ADMIN_REVIEW_URL = "https://lsh-nammon.web.app/admin-review-student-work.html"
 ALLOWED_ORIGINS = "https://lsh-nammon.web.app"
 # Firebase Web API key — the SAME public value already embedded in

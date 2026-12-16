@@ -6,3 +6,6 @@
 // browser. This URL is safe to commit/deploy; it's just the proxy's public address,
 // protected by Firebase ID token verification inside the Worker itself.
 window.LSH_AI_PROXY_URL = "https://lsh-ai-proxy.YOUR_SUBDOMAIN.workers.dev";
+
+// BL-001 ปุ่ม "ให้ AI ปรับภาพ" (ต้องมีเครดิต OpenRouter) — true = แสดงปุ่ม
+window.LSH_AI_IMAGE_ENHANCE_ENABLED = false;
