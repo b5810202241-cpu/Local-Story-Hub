@@ -242,14 +242,21 @@ onAuthStateChanged(auth, async function(user){
   teacherUnsubs = [];
   teacher = null;
   currentUserProfile = null;
+  let touristName = null;
   if(user){
-    try{
-      const snap = await getDoc(doc(db, 'users', user.uid));
-      if(snap.exists()) currentUserProfile = snap.data();
-      if(snap.exists() && snap.data().role === 'teacher') teacher = Object.assign({ id: user.uid }, snap.data());
-    }catch(e){ console.error('ตรวจสอบบทบาทไม่สำเร็จ', e); }
+    // อ่านโปรไฟล์ users กับ touristAccounts พร้อมกัน (เดิมอ่านทีละอัน ทำให้ header ขึ้นช้า)
+    const [userSnap, touristSnap] = await Promise.all([
+      getDoc(doc(db, 'users', user.uid)).catch(function(e){ console.error('ตรวจสอบบทบาทไม่สำเร็จ', e); return null; }),
+      getDoc(doc(db, 'touristAccounts', user.uid)).catch(function(){ return null; }),
+    ]);
+    if(userSnap && userSnap.exists()){
+      currentUserProfile = userSnap.data();
+      if(currentUserProfile.role === 'teacher') teacher = Object.assign({ id: user.uid }, currentUserProfile);
+    }else if(touristSnap && touristSnap.exists()){
+      touristName = touristSnap.data().displayName;
+    }
   }
-  await updateHeader(user);
+  updateHeader(user, touristName);
   document.getElementById('teacher-banner').hidden = !teacher;
   if(teacher){
     teacherUnsubs.push(listen('studentRemoved', query(collection(db, 'LSHRequests'), where('status', '==', REMOVED)), fromStudent));
@@ -284,32 +291,38 @@ const WORKSPACE = {
 };
 function workspaceFor(profile){ return profile ? WORKSPACE[profile.role] || null : null; }
 
-async function updateHeader(user){
+// header ล่าสุดเก็บใน sessionStorage เพื่อแสดงทันทีตอนเปิดหน้า (ระหว่างรอ Firebase ยืนยันการ login)
+const HEADER_CACHE_KEY = 'lsh_header_cache';
+function applyHeader(state){
   const nameEl = document.getElementById('session-name');
   const wsLink = document.getElementById('workspace-link');
-  const logoutBtn = document.getElementById('logout-btn');
-  const loginBtn = document.getElementById('login-open');
+  const loggedIn = !!state;
+  document.getElementById('login-open').hidden = loggedIn;
+  document.getElementById('logout-btn').hidden = !loggedIn;
+  nameEl.hidden = !loggedIn;
+  document.getElementById('favorites-link').hidden = !(state && state.isTourist);
+  const ws = state ? WORKSPACE[state.role] : null;
+  if(ws){ wsLink.href = ws.href; wsLink.textContent = ws.label; wsLink.hidden = false; } else { wsLink.hidden = true; }
+  if(state) nameEl.textContent = state.name;
+}
+function updateHeader(user, touristName){
   if(!user){
-    nameEl.hidden = true; wsLink.hidden = true; logoutBtn.hidden = true; loginBtn.hidden = false;
-    document.getElementById('favorites-link').hidden = true;
+    applyHeader(null);
+    try{ sessionStorage.removeItem(HEADER_CACHE_KEY); }catch(e){}
     return;
   }
-  let name = currentUserProfile && currentUserProfile.name;
-  let isTourist = false;
-  if(!currentUserProfile){
-    try{
-      const t = await getDoc(doc(db, 'touristAccounts', user.uid));
-      if(t.exists()){ isTourist = true; name = t.data().displayName; }
-    }catch(e){ /* ไม่ใช่นักท่องเที่ยว */ }
-  }
-  document.getElementById('favorites-link').hidden = !isTourist;
-  nameEl.textContent = name || user.email;
-  nameEl.hidden = false;
-  const ws = workspaceFor(currentUserProfile);
-  if(ws){ wsLink.href = ws.href; wsLink.textContent = ws.label; wsLink.hidden = false; } else { wsLink.hidden = true; }
-  logoutBtn.hidden = false;
-  loginBtn.hidden = true;
+  const state = {
+    name: (currentUserProfile && currentUserProfile.name) || touristName || user.email,
+    role: currentUserProfile ? currentUserProfile.role : null,
+    isTourist: !currentUserProfile && !!touristName,
+  };
+  applyHeader(state);
+  try{ sessionStorage.setItem(HEADER_CACHE_KEY, JSON.stringify(state)); }catch(e){}
 }
+try{
+  const cached = JSON.parse(sessionStorage.getItem(HEADER_CACHE_KEY) || 'null');
+  if(cached) applyHeader(cached);
+}catch(e){}
 
 const modal = document.getElementById('login-modal');
 const loginError = document.getElementById('login-error');

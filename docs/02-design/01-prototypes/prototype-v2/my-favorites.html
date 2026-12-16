@@ -68,6 +68,7 @@ const db = getFirestore(app);
 const auth = getAuth(app);
 const statusEl = document.getElementById('status');
 const listEl = document.getElementById('fav-list');
+const removedIds = new Set();
 
 function escapeHtml(str){
   const div = document.createElement('div');
@@ -116,26 +117,36 @@ async function loadFavorites(uid){
   bookmarks.sort(function(a, b){
     return (b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0) - (a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0);
   });
-  const details = await Promise.all(bookmarks.map(function(b){ return loadContent(b.contentType, b.contentId); }));
   statusEl.hidden = true;
-  listEl.innerHTML = bookmarks.map(function(b, i){
-    const c = details[i];
-    const title = c ? c.title : b.contentTitle;
-    const detailUrl = 'tourist-story-detail.html?type=' + encodeURIComponent(b.contentType) + '&id=' + encodeURIComponent(b.contentId);
-    return '<div class="card">' +
-      (c && c.image ? '<img class="thumb" src="' + escapeHtml(c.image) + '" alt="" loading="lazy">' : '') +
-      '<div class="body">' +
-        '<h3>' + escapeHtml(title) + '</h3>' +
-        (c ? '<div class="meta">' + (c.community ? 'ชุมชน: ' + escapeHtml(c.community) : 'ไม่ระบุชุมชน') + '</div>'
-           : '<div class="unavailable">เรื่องราวนี้ไม่ได้เผยแพร่แล้ว</div>') +
-        (b.createdAt && b.createdAt.toDate ? '<div class="meta">บันทึกเมื่อ ' + escapeHtml(b.createdAt.toDate().toLocaleDateString('th-TH')) + '</div>' : '') +
-        '<div class="actions">' +
-          (c ? '<a class="btn btn-primary" href="' + detailUrl + '">อ่านเรื่องราว</a>' : '') +
-          '<button class="btn btn-secondary" data-remove="' + escapeHtml(b.docId) + '">ลบออกจากสถานที่โปรด</button>' +
-        '</div>' +
+  // แสดงรายการจากข้อมูลใน Bookmarks ทันที (มีชื่อเรื่องอยู่แล้ว) แล้วค่อยเติมรูป/ชุมชนตามมา
+  listEl.innerHTML = bookmarks.map(function(b){ return cardHtml(b, undefined); }).join('');
+  bookmarks.forEach(function(b){
+    loadContent(b.contentType, b.contentId).then(function(c){
+      const el = listEl.querySelector('[data-card="' + CSS.escape(b.docId) + '"]');
+      if(el && !removedIds.has(b.docId)) el.outerHTML = cardHtml(b, c);
+    });
+  });
+}
+
+// c: undefined = กำลังโหลดรายละเอียด, null = ไม่ได้เผยแพร่แล้ว, object = ข้อมูลปัจจุบัน
+function cardHtml(b, c){
+  const title = c ? c.title : b.contentTitle;
+  const detailUrl = 'tourist-story-detail.html?type=' + encodeURIComponent(b.contentType) + '&id=' + encodeURIComponent(b.contentId);
+  let meta;
+  if(c === undefined) meta = '<div class="meta">&nbsp;</div>';
+  else if(c) meta = '<div class="meta">' + (c.community ? 'ชุมชน: ' + escapeHtml(c.community) : 'ไม่ระบุชุมชน') + '</div>';
+  else meta = '<div class="unavailable">เรื่องราวนี้ไม่ได้เผยแพร่แล้ว</div>';
+  return '<div class="card" data-card="' + escapeHtml(b.docId) + '">' +
+    (c && c.image ? '<img class="thumb" src="' + escapeHtml(c.image) + '" alt="" loading="lazy">' : '') +
+    '<div class="body">' +
+      '<h3>' + escapeHtml(title) + '</h3>' + meta +
+      (b.createdAt && b.createdAt.toDate ? '<div class="meta">บันทึกเมื่อ ' + escapeHtml(b.createdAt.toDate().toLocaleDateString('th-TH')) + '</div>' : '') +
+      '<div class="actions">' +
+        (c !== null ? '<a class="btn btn-primary" href="' + detailUrl + '">อ่านเรื่องราว</a>' : '') +
+        '<button class="btn btn-secondary" data-remove="' + escapeHtml(b.docId) + '">ลบออกจากสถานที่โปรด</button>' +
       '</div>' +
-    '</div>';
-  }).join('');
+    '</div>' +
+  '</div>';
 }
 
 listEl.addEventListener('click', async function(e){
@@ -143,8 +154,13 @@ listEl.addEventListener('click', async function(e){
   if(!btn || !auth.currentUser) return;
   btn.disabled = true;
   try{
-    await deleteDoc(doc(db, 'Bookmarks', btn.getAttribute('data-remove')));
-    await loadFavorites(auth.currentUser.uid);
+    const docId = btn.getAttribute('data-remove');
+    await deleteDoc(doc(db, 'Bookmarks', docId));
+    removedIds.add(docId);
+    // หา card ใหม่จาก DOM (card อาจถูกแทนที่ระหว่างรอ ตอนเติมรูป/ชุมชน)
+    const card = listEl.querySelector('[data-card="' + CSS.escape(docId) + '"]');
+    if(card) card.remove();
+    if(!listEl.querySelector('.card')) showStatus('ยังไม่มีสถานที่โปรด — เปิดอ่านเรื่องราวจาก<a href="index.html">หน้าแรก</a> แล้วกด "บันทึกสถานที่โปรด"');
   }catch(err){
     console.error('ลบสถานที่โปรดไม่สำเร็จ', err);
     alert('ลบไม่สำเร็จ: ' + err.message);
@@ -165,13 +181,11 @@ onAuthStateChanged(auth, async function(user){
     showStatus('ต้อง<a href="tourist-login.html?redirect=my-favorites.html">เข้าสู่ระบบ/สมัครบัญชีนักท่องเที่ยว</a>ก่อน จึงจะดูสถานที่โปรดได้');
     return;
   }
-  let name = user.email;
-  try{
-    const t = await getDoc(doc(db, 'touristAccounts', user.uid));
-    if(t.exists()) name = t.data().displayName;
-  }catch(e){ /* ไม่ใช่บัญชีนักท่องเที่ยว */ }
-  nameEl.textContent = name; nameEl.hidden = false; logoutBtn.hidden = false;
-  loadFavorites(user.uid);
+  loadFavorites(user.uid); // เริ่มโหลดรายการทันที ไม่ต้องรอชื่อ
+  nameEl.textContent = user.email; nameEl.hidden = false; logoutBtn.hidden = false;
+  getDoc(doc(db, 'touristAccounts', user.uid)).then(function(t){
+    if(t.exists()) nameEl.textContent = t.data().displayName;
+  }).catch(function(){ /* ไม่ใช่บัญชีนักท่องเที่ยว */ });
 });
 </script>
 <script src="ai-assist-config.js"></script>
