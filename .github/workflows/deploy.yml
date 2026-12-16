@@ -1,0 +1,115 @@
+# Deploy อัตโนมัติทุกครั้งที่มีโค้ดเข้า main (เพิ่ม 2026-12-16)
+#
+# แทนการรัน `wrangler deploy` / `firebase deploy` เองบนเครื่อง — กันปัญหา "deploy จากโฟลเดอร์ที่ยัง
+# ไม่ได้ git pull" ที่เกิดซ้ำหลายรอบ ทุกงานใช้โค้ดของ commit ที่ trigger เสมอ และตรวจหลัง deploy ว่า
+# production เป็นโค้ดชุดนี้จริง — ตั้ง secret ตามคู่มือ docs/deploy-github-actions.md
+#
+# รันเองได้ด้วย: GitHub → Actions → "Deploy" → Run workflow
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    name: Cloudflare Worker
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cf-worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: cf-worker/package-lock.json
+      - name: Check secrets
+        run: |
+          missing=0
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!name}" ]; then echo "::error::ยังไม่ได้ตั้ง GitHub secret $name — ดู docs/deploy-github-actions.md"; missing=1; fi
+          done
+          exit $missing
+      - run: npm ci
+      - name: Deploy Worker
+        run: npx wrangler deploy
+      # ตั้ง secret ของ Worker จาก GitHub secrets — เฉพาะตัวที่ตั้งไว้ใน GitHub เท่านั้น
+      # (ตัวที่ว่าง = ไม่แตะค่าเดิมบน Cloudflare จะได้ไม่เขียนทับด้วยค่าว่าง)
+      - name: Sync Worker secrets
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          TEACHER_NOTIFY_EMAILS: ${{ secrets.TEACHER_NOTIFY_EMAILS }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          for name in OPENROUTER_API_KEY RESEND_API_KEY TEACHER_NOTIFY_EMAILS FIREBASE_SERVICE_ACCOUNT_JSON; do
+            if [ -n "${!name}" ]; then
+              printf '%s' "${!name}" | npx wrangler secret put "$name"
+            else
+              echo "ข้าม $name (ไม่ได้ตั้งใน GitHub secrets — ใช้ค่าเดิมบน Cloudflare)"
+            fi
+          done
+      - name: Verify Worker is serving this commit's code
+        run: |
+          # โค้ดชุดนี้ตอบ 404 สำหรับภาพที่ไม่มีอยู่ (โค้ดเก่าตอบ 503 "R2 bucket not configured")
+          url="https://lsh-ai-proxy.lsh-ai-proxy.workers.dev/image/community/healthcheck/none.jpg"
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+            [ "$code" = "404" ] && { echo "Worker OK ($code)"; exit 0; }
+            echo "ยังไม่ใช่โค้ดใหม่ (HTTP $code) รอ 10 วินาที..."; sleep 10
+          done
+          echo "::error::Worker บน production ยังไม่ใช่โค้ดของ commit นี้"; exit 1
+
+  firebase:
+    name: Firebase (rules + hosting)
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_DEPLOY_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_DEPLOY_SERVICE_ACCOUNT }}
+      FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check secrets
+        run: |
+          if [ -z "$FIREBASE_DEPLOY_SERVICE_ACCOUNT" ] && [ -z "$FIREBASE_TOKEN" ]; then
+            echo "::error::ยังไม่ได้ตั้ง GitHub secret FIREBASE_DEPLOY_SERVICE_ACCOUNT (หรือ FIREBASE_TOKEN) — ดู docs/deploy-github-actions.md"
+            exit 1
+          fi
+      - name: Write service account key
+        if: env.FIREBASE_DEPLOY_SERVICE_ACCOUNT != ''
+        run: |
+          printf '%s' "$FIREBASE_DEPLOY_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      - name: Deploy Firestore rules + Hosting
+        run: npx --yes firebase-tools@13 deploy --only firestore:rules,hosting --project lsh-nammon --non-interactive
+      - name: Remove service account key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
+      - name: Verify Hosting is serving this commit's files
+        run: |
+          # เทียบไฟล์บนเว็บจริงกับไฟล์ใน commit นี้ (ไม่สนตัวขึ้นบรรทัด CRLF/LF)
+          dir=docs/02-design/01-prototypes/prototype-v2
+          for f in community-create-content.html student-publish.html ai-assist-config.js; do
+            ok=0
+            for i in 1 2 3 4 5 6; do
+              if curl -sf "https://lsh-nammon.web.app/$f?v=$GITHUB_SHA-$i" | tr -d '\r' | cmp -s - <(tr -d '\r' < "$dir/$f"); then ok=1; break; fi
+              sleep 10
+            done
+            [ $ok = 1 ] && echo "$f OK" || { echo "::error::$f บน production ไม่ตรงกับ commit นี้"; exit 1; }
+          done

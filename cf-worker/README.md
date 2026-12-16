@@ -149,6 +149,9 @@ private key → ดาวน์โหลดไฟล์ JSON แล้วตั�
 
 ## Deploy จริง (ต้องทำเองเท่านั้น — agent ห้ามรันขั้นตอนนี้)
 
+> **ตั้งแต่ 2026-12-16 ใช้ GitHub Actions deploy อัตโนมัติแทน** (`.github/workflows/deploy.yml`) — ดู
+> `docs/deploy-github-actions.md` ขั้นตอนด้านล่างใช้เฉพาะตอนต้องการ deploy เองจากเครื่อง
+
 ```bash
 cd cf-worker
 npm install

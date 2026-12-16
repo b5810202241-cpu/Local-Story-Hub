@@ -1573,3 +1573,15 @@ C ปิดฟีเจอร์ภาพ) ผู้ใช้เลือก **B
 (ครั้งที่สอง `alreadySent: true`) — Playwright: ภาพถ่าย 3000×2000 (PNG 4.4MB) ย่อเหลือ JPEG 186KB ก่อนอัปโหลด
 
 **ก่อนใช้งานจริง**: `npx wrangler deploy` และ `firebase deploy --only firestore:rules,hosting`
+
+
+### 2026-12-16 — ตั้ง GitHub Actions deploy อัตโนมัติ
+
+**ปัญหา**: หลัง merge PR #4 การ deploy จากเครื่องผู้ใช้ส่งโค้ดเก่าขึ้น production ซ้ำหลายรอบ (ตรวจพบว่าไฟล์บนเว็บ
+ตรงกับ commit `2e18777` ซึ่งเป็นก่อน PR #4 — โฟลเดอร์ที่ใช้ deploy ไม่ได้ `git pull` สำเร็จ น่าจะเพราะมีการแก้
+`cf-worker/wrangler.toml` ค้างบนเครื่อง) ผู้ใช้ขอให้ตั้ง deploy อัตโนมัติ
+
+**สิ่งที่ทำ**: เพิ่ม `.github/workflows/deploy.yml` — ทุก push เข้า `main` (หรือกด Run workflow เอง) จะ deploy Worker
+(+ ตั้ง Worker secret จาก GitHub secrets เฉพาะตัวที่ตั้งไว้) และ Firestore rules + Hosting แล้ว**ตรวจ production จริง**
+ว่าเป็นโค้ดของ commit นั้น (Worker ต้องตอบ 404 สำหรับภาพที่ไม่มี, ไฟล์หน้าเว็บต้องตรงกับใน commit) — คู่มือตั้ง
+secret แบบทีละคลิก: `docs/deploy-github-actions.md` — ตรวจ syntax ด้วย actionlint ผ่าน, ยังไม่ได้รันจริงเพราะต้องรอผู้ใช้ตั้ง secret
