@@ -113,6 +113,21 @@ jobs:
         run: |
           printf '%s' "$FIREBASE_DEPLOY_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      - name: Write firebase-config.js
+        # ไฟล์นี้ถูก .gitignore ไว้ (เดิมมีแค่บนเครื่องที่ deploy) — สร้างขึ้นตอน deploy แทน
+        # ค่าเหล่านี้เป็น Firebase web config สาธารณะ (เว็บเปิดเผยอยู่แล้วที่ /__/firebase/init.json) ไม่ใช่ secret
+        run: |
+          cat > docs/02-design/01-prototypes/prototype-v2/firebase-config.js <<'JS'
+          window.LSH_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyCaCs4tLsRi2IA9sr4nyoWV2jDirxFjVcU",
+            authDomain: "lsh-nammon.firebaseapp.com",
+            projectId: "lsh-nammon",
+            storageBucket: "lsh-nammon.firebasestorage.app",
+            messagingSenderId: "939312631889",
+            appId: "1:939312631889:web:81a0523e1c2ecf49d3a870",
+            measurementId: "G-S2NKFN1183",
+          };
+          JS
       - name: Deploy Firestore rules + Hosting
         run: npx --yes firebase-tools@13 deploy --only firestore:rules,hosting --project lsh-nammon --non-interactive
       - name: Remove service account key
@@ -122,7 +137,7 @@ jobs:
         run: |
           # เทียบไฟล์บนเว็บจริงกับไฟล์ใน commit นี้ (ไม่สนตัวขึ้นบรรทัด CRLF/LF)
           dir=docs/02-design/01-prototypes/prototype-v2
-          for f in community-create-content.html student-publish.html ai-assist-config.js; do
+          for f in community-create-content.html student-publish.html ai-assist-config.js firebase-config.js; do
             ok=0
             for i in 1 2 3 4 5 6; do
               if curl -sf "https://lsh-nammon.web.app/$f?v=$GITHUB_SHA-$i" | tr -d '\r' | cmp -s - <(tr -d '\r' < "$dir/$f"); then ok=1; break; fi
