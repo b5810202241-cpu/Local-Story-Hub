@@ -17,10 +17,12 @@ FIREBASE_WEB_API_KEY = "AIzaSyCaCs4tLsRi2IA9sr4nyoWV2jDirxFjVcU"
 # OPENROUTER_API_KEY, FIREBASE_SERVICE_ACCOUNT_JSON, RESEND_API_KEY and TEACHER_NOTIFY_EMAILS are secrets, NOT set here —
 # see README.md ("wrangler secret put").
 
-# R2 bucket for community-uploaded images (BL-001 prerequisite) — chosen over Firebase Storage
-# because Firebase Storage now requires the paid Blaze plan even within free-tier usage, and this
-# project has already committed to not requiring a credit card (same reasoning as Workers vs Cloud
-# Functions above). Bucket itself must be created once by the user — see README.md.
-[[r2_buckets]]
-binding = "IMAGES_BUCKET"
-bucket_name = "lsh-community-images"
+# Community images (BL-001) are stored in FIRESTORE by default (collection CommunityImages — see
+# README.md and LSH/firestore.rules). Enabling R2 requires a payment method on the Cloudflare account
+# even for free-tier usage (wrangler error 10042), which this project declined on 2026-12-16, so the
+# R2 binding stays commented out. To switch to R2 later: enable R2 in the dashboard, run
+# `npx wrangler r2 bucket create lsh-community-images`, uncomment the 3 lines below, redeploy —
+# no code change needed (the Worker uses R2 whenever IMAGES_BUCKET is bound).
+# [[r2_buckets]]
+# binding = "IMAGES_BUCKET"
+# bucket_name = "lsh-community-images"

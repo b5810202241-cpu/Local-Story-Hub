@@ -1549,3 +1549,27 @@ role อื่น → 409, ไม่ตั้ง key → 503 — `wrangler deplo
 **ยังไม่ได้ทำ (ต้องทำเองด้วยบัญชีจริง)**: `wrangler secret put RESEND_API_KEY` / `TEACHER_NOTIFY_EMAILS`,
 `wrangler deploy` แล้วตั้ง `LSH_AI_PROXY_URL` ใน `ai-assist-config.js` และ `firebase deploy --only hosting`
 — TC-010/011/030 จะทดสอบบน production ได้หลังจากนั้น
+
+
+### 2026-12-16 — ย้ายที่เก็บภาพจาก Cloudflare R2 ไป Firestore (BL-001, ทาง B) + กันอีเมลแจ้งเตือนซ้ำ (BL-020)
+
+**ปัญหา**: ตอน deploy Worker จริง การเปิดใช้ R2 ติด wrangler error 10042 — Cloudflare บังคับผูกบัตรเครดิต
+แม้ใช้ไม่เกิน free tier ผู้ใช้ไม่ต้องการผูกบัตร จึงปิด binding R2 ไว้ ผลคืออัปโหลดภาพ/AI ปรับภาพใช้ไม่ได้
+และกันอีเมลซ้ำไม่ได้ (marker เดิมอยู่ใน R2) — ถามผู้ใช้ 3 ทาง (A ผูกบัตรเปิด R2 / B เก็บใน Firestore /
+C ปิดฟีเจอร์ภาพ) ผู้ใช้เลือก **B**
+
+**สิ่งที่ทำ**:
+- Worker ใช้ R2 ถ้ามี binding `IMAGES_BUCKET` และใช้ Firestore ถ้าไม่มี (สลับที่ `wrangler.toml` อย่างเดียว)
+  Firestore: `CommunityImages/{uid}~{file}` + `chunks/{0..7}` (เอกสารจำกัด 1 MiB จึงแบ่ง chunk ละ 900,000 ไบต์)
+  เขียนด้วย token ของผู้อัปโหลดเอง อ่าน public — URL ภาพรูปแบบเดิม หน้าแสดงผลไม่ต้องแก้
+- กันอีเมลซ้ำด้วย `AccountNotifications/{uid}` (สร้างได้ครั้งเดียว แก้/ลบไม่ได้)
+- `firestore.rules` เพิ่ม rule ของสอง collection ข้างบน, `wrangler.toml` คอมเมนต์ binding R2 ไว้พร้อมวิธีเปิดกลับ
+- `community-create-content.html` ย่อภาพก่อนอัปโหลด (ด้านยาว ≤ 1600px, JPEG 0.85, ใช้ไฟล์ที่เล็กกว่าเสมอ, GIF ไม่ย่อ)
+
+**ทดสอบ**: Firestore emulator (rules จริง) 25 เคสผ่าน — เขียนได้เฉพาะ id ของตัวเอง, ปลอม ownerId/uid prefix
+ไม่ได้, mime/chunkCount/chunk id/ขนาด/field เกินถูกปฏิเสธ, ไม่มี overwrite/delete, marker สร้างได้ครั้งเดียวและ
+คนอื่นอ่าน/สร้างแทนไม่ได้ — ทดสอบ Worker ต่อกับ emulator จริง (เปิด rules): อัปโหลดภาพ 2.1MB (3 chunk) แล้ว
+ดึงกลับตรงทุกไบต์, AI ปรับภาพได้ภาพใหม่ ต้นฉบับไม่เปลี่ยน, คนอื่นปรับภาพเราไม่ได้ (403), อีเมลส่งครั้งเดียว
+(ครั้งที่สอง `alreadySent: true`) — Playwright: ภาพถ่าย 3000×2000 (PNG 4.4MB) ย่อเหลือ JPEG 186KB ก่อนอัปโหลด
+
+**ก่อนใช้งานจริง**: `npx wrangler deploy` และ `firebase deploy --only firestore:rules,hosting`
