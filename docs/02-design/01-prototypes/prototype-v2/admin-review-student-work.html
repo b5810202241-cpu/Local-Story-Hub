@@ -168,7 +168,7 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
 <script src="ai-assist-config.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, query, where, orderBy, limit, onSnapshot, doc, getDoc, updateDoc, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, query, where, orderBy, limit, onSnapshot, doc, getDoc, updateDoc, addDoc, serverTimestamp, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const app = initializeApp(window.LSH_FIREBASE_CONFIG);
@@ -525,26 +525,30 @@ window.approveEditRequest = async function(id){
   const target = latestPendingEdits.filter(function(r){ return r.id === id; })[0];
   if(!target) return;
   try{
-    await updateDoc(doc(db, 'ContentEditRequests', id), {
+    // เขียนสถานะคำขอและเนื้อหาจริงใน batch เดียว (atomic) — กันกรณีคำขอขึ้นว่า "อนุมัติ" แต่เนื้อหายังไม่เปลี่ยน
+    // ถ้าปิดหน้าหรือเน็ตหลุดระหว่างเขียน 2 ครั้ง (พบตอนทดสอบ e2e 2026-12-16)
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'ContentEditRequests', id), {
       status: 'อนุมัติ',
       approverId: currentProfile.id,
       approverName: currentProfile.name,
     });
     if(target.targetType === 'student'){
       // คำขอแก้ไขผลงานนิสิตหลังเผยแพร่ (เพิ่ม 2026-12-16) — ใช้ field เดียวกับตอนส่งผลงาน (title, Content)
-      await updateDoc(doc(db, 'LSHRequests', target.contentId), {
+      batch.update(doc(db, 'LSHRequests', target.contentId), {
         title: target.proposedChanges.title,
         Content: target.proposedChanges.bodyTh,
         updatedAt: serverTimestamp(),
       });
     }else{
-      await updateDoc(doc(db, 'CommunityContent', target.contentId), {
+      batch.update(doc(db, 'CommunityContent', target.contentId), {
         title: target.proposedChanges.title,
         bodyTh: target.proposedChanges.bodyTh,
         caption: target.proposedChanges.bodyTh,
         updatedAt: serverTimestamp(),
       });
     }
+    await batch.commit();
   }catch(e){
     console.error('อนุมัติคำขอแก้ไขไม่สำเร็จ', e);
     alert('อนุมัติคำขอแก้ไขไม่สำเร็จ: ' + e.message);
