@@ -630,7 +630,7 @@ async function callAiProxy(action, payload){
   var idToken = await user.getIdToken();
   var controller = new AbortController();
   var timedOut = false;
-  var timeoutId = setTimeout(function(){ timedOut = true; controller.abort(); }, 35000);
+  var timeoutId = setTimeout(function(){ timedOut = true; controller.abort(); }, 50000);
   try{
     var res = await fetch(window.LSH_AI_PROXY_URL + '/ai/' + action, {
       method: 'POST', signal: controller.signal,
