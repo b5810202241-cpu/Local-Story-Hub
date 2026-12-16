@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Local Story Hub — เข้าสู่ระบบ (นักท่องเที่ยว)</title>
+<title>Local Story Hub — เข้าสู่ระบบ</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -35,6 +35,12 @@ input[type=text], input[type=email], input[type=password]{width:100%;border:1px 
 .field-error{color:#A13D2C;font-size:14px;margin-top:var(--space-xs);display:none;}
 .submit-error{color:#A13D2C;font-size:15px;margin-top:var(--space-sm);display:none;}
 .info-note{background:var(--color-sand);border-radius:var(--radius-sm);padding:var(--space-md);font-size:15px;color:var(--color-bark);margin-bottom:var(--space-lg);}
+/* ตัวเลือกบทบาท (นักท่องเที่ยว / นิสิต / ชุมชน / อาจารย์) */
+.role-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-sm);margin-bottom:var(--space-lg);}
+.role-tab{border:1px solid var(--color-stone);background:#fff;border-radius:var(--radius-md);padding:var(--space-sm) var(--space-xs);font-family:inherit;font-size:16px;font-weight:600;color:var(--color-ink);cursor:pointer;line-height:1.4;}
+.role-tab .icon{display:block;font-size:22px;}
+.role-tab[aria-selected="true"]{background:var(--color-clay);border-color:var(--color-clay);color:var(--color-paper);}
+@media (max-width:480px){ .role-tabs{grid-template-columns:repeat(2,1fr);} }
 .switch-row{text-align:center;margin-top:var(--space-md);font-size:15px;color:var(--color-bark);}
 [hidden]{display:none !important;}
 </style>
@@ -43,22 +49,29 @@ input[type=text], input[type=email], input[type=password]{width:100%;border:1px 
 
 <header class="site">
   <a class="wordmark" href="index.html">Local Story Hub</a>
-  <nav class="site"><a href="tourist-search-results.html">← กลับไปค้นหาชุมชน</a></nav>
+  <nav class="site"><a href="index.html">← กลับหน้าแรก</a></nav>
 </header>
 
 <main>
-  <h1>สำหรับนักท่องเที่ยว</h1>
-  <div class="info-note">สมัครเสร็จใช้งานเขียนรีวิว/บันทึกสถานที่โปรดได้ทันที ไม่ต้องรอใครอนุมัติ</div>
+  <h1>เข้าสู่ระบบ</h1>
+  <p class="hint">เลือกประเภทบัญชีของคุณ</p>
+  <div class="role-tabs" role="tablist" aria-label="ประเภทบัญชี">
+    <button type="button" class="role-tab" role="tab" data-role="tourist"><span class="icon">🧳</span>นักท่องเที่ยว</button>
+    <button type="button" class="role-tab" role="tab" data-role="student"><span class="icon">🎓</span>นิสิต</button>
+    <button type="button" class="role-tab" role="tab" data-role="community"><span class="icon">🏡</span>ชุมชน</button>
+    <button type="button" class="role-tab" role="tab" data-role="teacher"><span class="icon">👩‍🏫</span>อาจารย์</button>
+  </div>
+  <div class="info-note" id="role-note"></div>
 
   <div id="login-view" class="step">
-    <h2>เข้าสู่ระบบ</h2>
+    <h2 id="login-title">เข้าสู่ระบบ</h2>
     <label for="login-email">อีเมล</label>
     <input type="email" id="login-email" placeholder="you@example.com">
     <label for="login-password">รหัสผ่าน</label>
     <input type="password" id="login-password">
     <div class="field-error" id="login-error">เข้าสู่ระบบไม่สำเร็จ</div>
     <button class="btn btn-primary" id="login-btn" onclick="doLogin()">เข้าสู่ระบบ</button>
-    <div class="switch-row">ยังไม่มีบัญชี? <button class="btn-link" onclick="showRegister()">สมัครบัญชีใหม่</button></div>
+    <div class="switch-row" id="register-row"></div>
   </div>
 
   <div id="register-view" class="step" hidden>
@@ -119,6 +132,58 @@ function getRedirectTarget(){
   return 'index.html';
 }
 
+// ---- เลือกบทบาท ----
+const ROLES = {
+  tourist:   { label: 'นักท่องเที่ยว', note: 'สมัครเสร็จใช้งานเขียนรีวิว/บันทึกสถานที่โปรดได้ทันที ไม่ต้องรอใครอนุมัติ',
+               register: '<button class="btn-link" onclick="showRegister()">สมัครบัญชีนักท่องเที่ยว</button>' },
+  student:   { label: 'นิสิต', note: 'เข้าสู่ระบบเพื่อส่งผลงานให้อาจารย์พิจารณา และขอแก้ไขผลงานที่เผยแพร่แล้ว',
+               register: '<a class="btn-link" href="student-publish.html#register">สมัครบัญชีนิสิต</a> (ต้องรออาจารย์อนุมัติ)',
+               href: 'student-publish.html' },
+  community: { label: 'ชุมชน', note: 'เข้าสู่ระบบเพื่อสร้าง/เผยแพร่คอนเทนต์ของชุมชน และขอแก้ไขคอนเทนต์ที่เผยแพร่แล้ว',
+               register: '<a class="btn-link" href="community-register.html#register">สมัครบัญชีชุมชน</a> (ต้องรออาจารย์อนุมัติ)',
+               href: 'community-dashboard.html' },
+  teacher:   { label: 'อาจารย์', note: 'เข้าสู่ระบบเพื่อตรวจสอบ/อนุมัติผลงาน บัญชี และคำขอแก้ไข',
+               register: 'บัญชีอาจารย์สร้างโดยผู้ดูแลระบบ ไม่เปิดให้สมัครเอง',
+               href: 'admin-review-student-work.html' },
+};
+const params = new URLSearchParams(window.location.search);
+// มาจากปุ่มเขียนรีวิว/บันทึกสถานที่ (มี redirect) = นักท่องเที่ยว; ไม่งั้นใช้ ?role= หรือค่าเริ่มต้นนักท่องเที่ยว
+let selectedRole = ROLES[params.get('role')] ? params.get('role') : 'tourist';
+let loginInProgress = false;
+let explicitTouristLogin = false; // กดเข้าสู่ระบบในแท็บนักท่องเที่ยวเอง (ไม่ใช่เปิดหน้ามาตอน login ค้างอยู่)
+
+function selectRole(role){
+  selectedRole = role;
+  document.querySelectorAll('.role-tab').forEach(function(b){ b.setAttribute('aria-selected', b.dataset.role === role ? 'true' : 'false'); });
+  document.getElementById('role-note').textContent = ROLES[role].note;
+  document.getElementById('login-title').textContent = 'เข้าสู่ระบบ (' + ROLES[role].label + ')';
+  document.getElementById('register-row').innerHTML = role === 'teacher' ? ROLES[role].register : 'ยังไม่มีบัญชี? ' + ROLES[role].register;
+  document.getElementById('login-error').style.display = 'none';
+  if(!document.getElementById('register-view').hidden && role !== 'tourist') showLogin();
+}
+document.querySelectorAll('.role-tab').forEach(function(b){ b.addEventListener('click', function(){ selectRole(b.dataset.role); }); });
+selectRole(selectedRole);
+
+// ตรวจบทบาทของบัญชีที่ login แล้ว — ตรงกับที่เลือกจึงพาไปหน้าจัดการ ไม่ตรงก็ออกจากระบบแล้วแจ้ง
+async function routeByRole(user){
+  let profile = null;
+  try{
+    const snap = await getDoc(doc(db, 'users', user.uid));
+    if(snap.exists()) profile = snap.data();
+  }catch(e){ console.error('อ่านบทบาทไม่สำเร็จ', e); }
+  if(profile && profile.role === selectedRole){
+    window.location.href = ROLES[selectedRole].href;
+    return true;
+  }
+  const actual = profile && ROLES[profile.role] ? ROLES[profile.role].label : 'นักท่องเที่ยว';
+  await signOut(auth);
+  hideAllViews(); show('login-view');
+  const errorEl = document.getElementById('login-error');
+  errorEl.textContent = 'บัญชีนี้เป็นบัญชี' + actual + ' ไม่ใช่บัญชี' + ROLES[selectedRole].label + ' — กรุณาเลือกประเภทบัญชีให้ถูกต้อง';
+  errorEl.style.display = 'block';
+  return false;
+}
+
 window.showRegister = function(){
   document.getElementById('register-error').style.display = 'none';
   hide('login-view');
@@ -142,14 +207,21 @@ window.doLogin = async function(){
   }
   const btn = document.getElementById('login-btn');
   btn.disabled = true; btn.textContent = 'กำลังเข้าสู่ระบบ...';
+  loginInProgress = selectedRole !== 'tourist';
+  explicitTouristLogin = selectedRole === 'tourist';
   try{
-    await signInWithEmailAndPassword(auth, email, password);
-    // onAuthStateChanged จะจัดการ redirect ต่อเอง
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    // นักท่องเที่ยว: onAuthStateChanged จัดการ redirect ต่อเอง; บทบาทอื่น: ตรวจบทบาทให้ตรงก่อน
+    if(selectedRole !== 'tourist') await routeByRole(cred.user);
   }catch(e){
     console.error('login failed', e);
-    errorEl.textContent = 'เข้าสู่ระบบไม่สำเร็จ: ' + e.message;
+    const code = (e && e.code) || '';
+    errorEl.textContent = (code.indexOf('invalid') >= 0 || code.indexOf('wrong-password') >= 0 || code.indexOf('user-not-found') >= 0)
+      ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'
+      : (code.indexOf('too-many-requests') >= 0 ? 'ลองเข้าสู่ระบบหลายครั้งเกินไป กรุณารอสักครู่' : 'เข้าสู่ระบบไม่สำเร็จ: ' + e.message);
     errorEl.style.display = 'block';
   }finally{
+    loginInProgress = false;
     btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ';
   }
 };
@@ -223,10 +295,19 @@ window.doLogout = async function(){
 };
 
 onAuthStateChanged(auth, async function(user){
+  if(loginInProgress) return; // doLogin กำลังตรวจบทบาทอยู่
   hideAllViews();
   if(!user){
     show('login-view');
     return;
+  }
+  if(selectedRole !== 'tourist'){ show('redirecting-view'); await routeByRole(user); return; }
+  // เปิดหน้านี้ตอน login ค้างอยู่ด้วยบัญชีอาจารย์/นิสิต/ชุมชน — พาไปหน้าจัดการของบัญชีนั้นเลย
+  if(!explicitTouristLogin){
+    try{
+      const u = await getDoc(doc(db, 'users', user.uid));
+      if(u.exists() && ROLES[u.data().role] && ROLES[u.data().role].href){ window.location.href = ROLES[u.data().role].href; return; }
+    }catch(e){ /* ไม่มีโปรไฟล์ users — ไปต่อแบบนักท่องเที่ยว */ }
   }
 
   show('redirecting-view');

@@ -214,6 +214,7 @@ onAuthStateChanged(auth, async function(user){
   hideAllViews();
 
   if(!user){
+    if(window.location.hash === '#register'){ show('register-view'); return; } // ลิงก์ "สมัคร" จากหน้าเข้าสู่ระบบรวม
     show('login-view');
     return;
   }
