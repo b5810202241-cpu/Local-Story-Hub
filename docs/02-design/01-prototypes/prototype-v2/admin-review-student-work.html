@@ -106,12 +106,12 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
     <div id="pending-accounts-list"></div>
     <div class="empty-state" id="pending-accounts-empty" style="display:none;">ยังไม่มีบัญชีผู้ใช้ใหม่รอการอนุมัติในขณะนี้</div>
 
-    <h2>คำขอแก้ไขข้อมูลชุมชนที่รอพิจารณา</h2>
+    <h2>คำขอแก้ไขผลงานที่เผยแพร่แล้ว (ชุมชน + นิสิต) ที่รอพิจารณา</h2>
     <div id="pending-edits-list"></div>
-    <div class="empty-state" id="pending-edits-empty" style="display:none;">ยังไม่มีคำขอแก้ไขข้อมูลชุมชนรอพิจารณาในขณะนี้</div>
+    <div class="empty-state" id="pending-edits-empty" style="display:none;">ยังไม่มีคำขอแก้ไขรอพิจารณาในขณะนี้</div>
 
     <h2>คอนเทนต์ชุมชนที่เผยแพร่แล้ว</h2>
-    <p class="hint" style="margin:0 0 var(--space-md)">ชุมชนเผยแพร่คอนเทนต์ใหม่ได้เองทันทีโดยไม่ต้องรออนุมัติ (BL-023) — รายการนี้ให้อาจารย์ติดตามดูได้ ถ้าชุมชนต้องการแก้ไขคอนเทนต์ที่เผยแพร่แล้ว คำขอจะขึ้นในหัวข้อ "คำขอแก้ไขข้อมูลชุมชนที่รอพิจารณา" ด้านบน</p>
+    <p class="hint" style="margin:0 0 var(--space-md)">ชุมชนเผยแพร่คอนเทนต์ใหม่ได้เองทันทีโดยไม่ต้องรออนุมัติ (BL-023) — รายการนี้ให้อาจารย์ติดตามดูได้ ถ้าชุมชนต้องการแก้ไขคอนเทนต์ที่เผยแพร่แล้ว คำขอจะขึ้นในหัวข้อคำขอแก้ไขด้านบน — อาจารย์ลบผลงานออกจากการเผยแพร่ได้ที่หน้า <a href="published-works.html">ผลงานที่เผยแพร่แล้ว</a></p>
     <table>
       <thead>
         <tr><th style="width:120px">ภาพ</th><th>ชื่อคอนเทนต์</th><th>ชุมชน</th><th>เผยแพร่เมื่อ</th><th></th></tr>
@@ -142,10 +142,10 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
     </table>
     <div class="empty-state" id="reviewed-empty" style="display:none;">ยังไม่มีประวัติการตรวจสอบ</div>
 
-    <h2>ประวัติคำขอแก้ไขข้อมูลชุมชนที่พิจารณาแล้ว</h2>
+    <h2>ประวัติคำขอแก้ไขผลงานที่พิจารณาแล้ว</h2>
     <table>
       <thead>
-        <tr><th>คอนเทนต์</th><th>ชุมชน</th><th>สถานะ</th><th>เหตุผล (ถ้าไม่อนุมัติ)</th></tr>
+        <tr><th>ผลงาน/คอนเทนต์</th><th>ผู้ขอ</th><th>สถานะ</th><th>เหตุผล (ถ้าไม่อนุมัติ)</th></tr>
       </thead>
       <tbody id="edits-reviewed-body"></tbody>
     </table>
@@ -433,7 +433,9 @@ function renderPendingEdits(edits){
     return (
       '<div class="card">' +
         '<h3>' + escapeHtml(r.contentTitle) + '</h3>' +
-        '<div class="meta">ชุมชน: ' + escapeHtml(r.communityName) + '</div>' +
+        '<div class="meta">' + (r.targetType === 'student'
+          ? 'ผลงานนิสิต · โดย: ' + escapeHtml(r.requesterName)
+          : 'คอนเทนต์ชุมชน · ชุมชน: ' + escapeHtml(r.communityName)) + '</div>' +
         '<div class="diff-row">' +
           '<div class="diff-col"><div class="diff-label">ชื่อคอนเทนต์ (เดิม)</div><div class="diff-old">' + escapeHtml(r.originalValues.title) + '</div></div>' +
           '<div class="diff-col"><div class="diff-label">ชื่อคอนเทนต์ (ขอแก้เป็น)</div><div class="diff-new">' + escapeHtml(r.proposedChanges.title) + '</div></div>' +
@@ -447,7 +449,7 @@ function renderPendingEdits(edits){
           '<button class="btn btn-danger" onclick="toggleRejectEditForm(\'' + r.id + '\')">ไม่อนุมัติ</button>' +
         '</div>' +
         '<div class="reject-form" id="reject-edit-form-' + r.id + '">' +
-          '<label for="edit-reason-' + r.id + '">เหตุผลที่ไม่อนุมัติ (จะแจ้งกลับไปยังชุมชน)</label>' +
+          '<label for="edit-reason-' + r.id + '">เหตุผลที่ไม่อนุมัติ (จะแจ้งกลับไปยังผู้ขอ)</label>' +
           '<textarea id="edit-reason-' + r.id + '"></textarea>' +
           '<div class="field-error" id="edit-reason-error-' + r.id + '">กรุณาระบุเหตุผลก่อนไม่อนุมัติ</div>' +
           '<div class="actions" style="margin-top:8px;">' +
@@ -466,7 +468,7 @@ function renderEditsReviewed(edits){
   emptyEl.style.display = 'none';
   tbody.innerHTML = edits.map(function(r){
     const cls = r.status === 'อนุมัติ' ? 'approved' : 'rejected';
-    return '<tr><td>' + escapeHtml(r.contentTitle) + '</td><td>' + escapeHtml(r.communityName) + '</td><td><span class="status ' + cls + '">' + escapeHtml(r.status) + '</span></td><td>' + (r.status === 'ไม่อนุมัติ' ? escapeHtml(r.rejectionReason) : '—') + '</td></tr>';
+    return '<tr><td>' + escapeHtml(r.contentTitle) + '</td><td>' + escapeHtml(r.targetType === 'student' ? 'นิสิต: ' + r.requesterName : r.communityName) + '</td><td><span class="status ' + cls + '">' + escapeHtml(r.status) + '</span></td><td>' + (r.status === 'ไม่อนุมัติ' ? escapeHtml(r.rejectionReason) : '—') + '</td></tr>';
   }).join('');
 }
 
@@ -528,12 +530,21 @@ window.approveEditRequest = async function(id){
       approverId: currentProfile.id,
       approverName: currentProfile.name,
     });
-    await updateDoc(doc(db, 'CommunityContent', target.contentId), {
-      title: target.proposedChanges.title,
-      bodyTh: target.proposedChanges.bodyTh,
-      caption: target.proposedChanges.bodyTh,
-      updatedAt: serverTimestamp(),
-    });
+    if(target.targetType === 'student'){
+      // คำขอแก้ไขผลงานนิสิตหลังเผยแพร่ (เพิ่ม 2026-12-16) — ใช้ field เดียวกับตอนส่งผลงาน (title, Content)
+      await updateDoc(doc(db, 'LSHRequests', target.contentId), {
+        title: target.proposedChanges.title,
+        Content: target.proposedChanges.bodyTh,
+        updatedAt: serverTimestamp(),
+      });
+    }else{
+      await updateDoc(doc(db, 'CommunityContent', target.contentId), {
+        title: target.proposedChanges.title,
+        bodyTh: target.proposedChanges.bodyTh,
+        caption: target.proposedChanges.bodyTh,
+        updatedAt: serverTimestamp(),
+      });
+    }
   }catch(e){
     console.error('อนุมัติคำขอแก้ไขไม่สำเร็จ', e);
     alert('อนุมัติคำขอแก้ไขไม่สำเร็จ: ' + e.message);

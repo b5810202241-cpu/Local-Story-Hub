@@ -247,7 +247,6 @@ function renderResults(items){
     return;
   }
   container.innerHTML = items.map(function(it){
-    const typeLabel = it.type === 'student' ? 'ผลงานนิสิต' : 'คอนเทนต์ชุมชน';
     // มีพิกัดจริง (BL-010) ใช้ลิงก์ตำแหน่งแม่นยำ ไม่มีก็ fallback ไปค้นหาชื่อชุมชนเหมือนเดิม
     const mapsUrl = it.location
       ? 'https://www.google.com/maps?q=' + it.location.latitude + ',' + it.location.longitude
@@ -257,7 +256,6 @@ function renderResults(items){
         ? '<div class="thumb"><img src="' + escapeHtml(it.imageUrl) + '" alt="ภาพ' + escapeHtml(it.title) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"></div>'
         : '<div class="thumb">ภาพ' + escapeHtml(it.title) + '</div>') +
       '<div class="body">' +
-        '<span class="tag">' + typeLabel + '</span>' +
         '<h3>' + escapeHtml(it.title) + '</h3>' +
         '<p>' + escapeHtml(it.communityName) + '</p>' +
         cardSnippetHtml(it) +

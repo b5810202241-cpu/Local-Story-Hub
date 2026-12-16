@@ -79,7 +79,6 @@ textarea{width:100%;min-height:96px;border:1px solid var(--color-stone);border-r
     <div class="title-row">
       <h1 id="content-title"></h1>
     </div>
-    <span class="tag" id="content-type-tag"></span>
     <p style="color:var(--color-bark)" id="content-community"></p>
 
     <div class="lang-toggle" role="tablist" aria-label="เลือกภาษาที่แสดงเนื้อหา">
@@ -222,7 +221,6 @@ function renderContent(){
     heroEl.textContent = 'ภาพ' + content.title; // ยังไม่มีภาพจริง (ผลงานนิสิต หรือคอนเทนต์ชุมชนที่อัปโหลดก่อน 2026-09-23) — คงพื้นหลัง gradient แบบ mockup ไว้
   }
   document.getElementById('content-title').textContent = content.title;
-  document.getElementById('content-type-tag').textContent = content.typeLabel;
   document.getElementById('content-community').textContent = content.communityName;
   document.getElementById('content-body').textContent = content.body || '';
 
