@@ -5,13 +5,16 @@ compatibility_date = "2024-11-01"
 [vars]
 FIREBASE_PROJECT_ID = "lsh-nammon"
 AI_MODEL = "google/gemini-2.5-flash-lite"
+# BL-001 — image-output model used by /ai/enhance-image (charged per generated image on OpenRouter).
+AI_IMAGE_MODEL = "google/gemini-2.5-flash-image"
+ADMIN_REVIEW_URL = "https://lsh-nammon.web.app/admin-review-student-work.html"
 ALLOWED_ORIGINS = "https://lsh-nammon.web.app"
 # Firebase Web API key — the SAME public value already embedded in
 # docs/02-design/01-prototypes/prototype-v2/firebase-config.js (client-side, not a secret).
 # Needed to exchange a signed custom token for a real ID token (signInWithCustomToken).
 FIREBASE_WEB_API_KEY = "AIzaSyCaCs4tLsRi2IA9sr4nyoWV2jDirxFjVcU"
 
-# OPENROUTER_API_KEY and FIREBASE_SERVICE_ACCOUNT_JSON are secrets, NOT set here —
+# OPENROUTER_API_KEY, FIREBASE_SERVICE_ACCOUNT_JSON, RESEND_API_KEY and TEACHER_NOTIFY_EMAILS are secrets, NOT set here —
 # see README.md ("wrangler secret put").
 
 # R2 bucket for community-uploaded images (BL-001 prerequisite) — chosen over Firebase Storage

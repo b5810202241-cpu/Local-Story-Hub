@@ -28,6 +28,11 @@ h1{font-size:36px;font-weight:600;margin:0 0 var(--space-xl);}
 .step p.hint{font-size:18px;color:var(--color-bark);margin:0 0 var(--space-md);}
 .upload-box{border:2px dashed var(--color-stone);border-radius:var(--radius-md);padding:var(--space-2xl);text-align:center;color:var(--color-bark);font-size:18px;}
 .upload-preview{max-width:100%;max-height:240px;border-radius:var(--radius-sm);margin-bottom:var(--space-md);display:block;margin-left:auto;margin-right:auto;}
+.enhance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--space-md);}
+.enhance-choice{display:flex;flex-direction:column;align-items:center;gap:var(--space-sm);border:3px solid var(--color-stone);border-radius:var(--radius-md);padding:var(--space-md);cursor:pointer;font-size:18px;}
+.enhance-choice:has(input:checked){border-color:var(--color-clay);}
+.enhance-choice img{max-width:100%;max-height:220px;border-radius:var(--radius-sm);}
+.enhance-choice input{width:22px;height:22px;}
 .upload-error{color:#A13D2C;font-size:16px;margin-top:var(--space-sm);display:none;}
 #location-map{height:240px;border-radius:var(--radius-sm);border:1px solid var(--color-stone);}
 .btn{display:inline-flex;align-items:center;justify-content:center;height:56px;padding:0 var(--space-lg);border-radius:var(--radius-md);font-size:18px;font-weight:600;cursor:pointer;border:1px solid transparent;}
@@ -84,8 +89,25 @@ label{display:block;font-size:18px;font-weight:600;margin-bottom:var(--space-sm)
     <div class="upload-box" id="upload-box">ลากไฟล์ภาพมาวาง หรือ<br><button class="btn btn-secondary" style="margin-top:12px" id="select-file-btn" onclick="selectFile()">เลือกไฟล์</button></div>
     <input type="file" id="image-file-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
     <div class="upload-error" id="upload-error"></div>
-    <button class="btn btn-primary" id="enhance-btn" style="margin-top:var(--space-md)" disabled>✨ ให้ AI ปรับภาพให้สวย</button>
-    <div class="draft-note" id="enhance-unavailable-note">ปุ่มนี้ปิดใช้งานถาวรในรอบนี้ — ตอนนี้อัปโหลดภาพจริงได้แล้ว (เก็บผ่าน Cloudflare Worker + R2) แต่ยังไม่มี endpoint ที่เรียก AI มาปรับภาพจริง (ต้องเลือกโมเดล AI ปรับภาพก่อน เป็นสโคปแยกจากงานอัปโหลดรอบนี้)</div>
+    <button class="btn btn-primary" id="enhance-btn" style="margin-top:var(--space-md)" disabled onclick="aiEnhanceImage()">✨ ให้ AI ปรับภาพให้สวย</button>
+    <div class="draft-note" id="enhance-hint">อัปโหลดภาพก่อน แล้วจึงกดให้ AI ปรับภาพ (รองรับ JPEG/PNG/WEBP — ใช้เวลาประมาณ 10-60 วินาที)</div>
+    <div class="submit-error" id="enhance-error"></div>
+    <div class="enhance-compare" id="enhance-compare" hidden>
+      <p class="hint" style="margin-top:var(--space-md)">ตรวจสอบผลก่อนโพสต์ — แตะภาพที่ต้องการใช้</p>
+      <div class="enhance-grid">
+        <label class="enhance-choice" id="choice-original">
+          <input type="radio" name="image-choice" value="original" onchange="chooseImage('original')">
+          <img id="compare-original" alt="ภาพต้นฉบับ">
+          <span>ใช้ภาพต้นฉบับ</span>
+        </label>
+        <label class="enhance-choice" id="choice-enhanced">
+          <input type="radio" name="image-choice" value="enhanced" checked onchange="chooseImage('enhanced')">
+          <img id="compare-enhanced" alt="ภาพที่ AI ปรับแล้ว">
+          <span>ใช้ภาพที่ AI ปรับแล้ว ✨</span>
+        </label>
+      </div>
+    </div>
+  </div>
   </div>
 
   <div class="step">
@@ -148,7 +170,9 @@ const db = getFirestore(app);
 const auth = getAuth(app);
 
 let currentProfile = null;
-let uploadedImageUrl = null;
+let uploadedImageUrl = null;   // URL ที่จะบันทึกลง CommunityContent.imageUrl (ต้นฉบับหรือภาพที่ AI ปรับ ตามที่ผู้ใช้เลือก)
+let originalImageUrl = null;   // ภาพต้นฉบับที่อัปโหลด (BL-001 — เลือกกลับมาใช้ต้นฉบับได้เสมอ)
+let enhancedImageUrl = null;   // ภาพที่ AI ปรับแล้ว (null = ยังไม่ได้ปรับ)
 
 // ปักหมุดตำแหน่ง (BL-010, เพิ่ม 2026-09-23) — Leaflet + OpenStreetMap แทน Google Maps JS API
 // เพราะไม่ต้องขอ API key/ผูกบัตรเครดิต (เหตุผลเดียวกับที่เลือก Cloudflare Workers/R2 ก่อนหน้านี้)
@@ -396,15 +420,71 @@ document.getElementById('image-file-input').addEventListener('change', async fun
     var data = await res.json();
     if(!data.ok) throw new Error(data.error || ('HTTP ' + res.status));
     uploadedImageUrl = data.url;
+    originalImageUrl = data.url;
+    enhancedImageUrl = null;
+    document.getElementById('enhance-compare').hidden = true;
+    document.getElementById('enhance-btn').disabled = (file.type === 'image/gif');
+    document.getElementById('enhance-hint').textContent = file.type === 'image/gif'
+      ? 'AI ปรับภาพไม่รองรับไฟล์ GIF — ใช้ภาพต้นฉบับได้ตามปกติ'
+      : 'กดปุ่มด้านบนให้ AI ปรับภาพ (ใช้เวลาประมาณ 10-60 วินาที) — ไม่บังคับ โพสต์ภาพต้นฉบับได้เลย';
     box.innerHTML = '<img class="upload-preview" src="' + uploadedImageUrl + '" alt="ภาพที่อัปโหลด"><div>✓ อัปโหลดแล้ว — <button class="btn btn-secondary" id="select-file-btn" style="margin-top:0" onclick="selectFile()">เปลี่ยนภาพ</button></div>';
   }catch(err){
     console.error('อัปโหลดภาพไม่สำเร็จ', err);
     uploadedImageUrl = null;
+    originalImageUrl = null;
+    enhancedImageUrl = null;
+    document.getElementById('enhance-btn').disabled = true;
+    document.getElementById('enhance-compare').hidden = true;
     errEl.textContent = 'อัปโหลดไม่สำเร็จ: ' + err.message;
     errEl.style.display = 'block';
     box.innerHTML = 'ลากไฟล์ภาพมาวาง หรือ<br><button class="btn btn-secondary" style="margin-top:12px" id="select-file-btn" onclick="selectFile()">เลือกไฟล์</button>';
   }
 });
+
+// BL-001 (FR-1.1) — ให้ AI ปรับภาพ แล้วแสดงเทียบกับต้นฉบับให้ผู้ใช้เลือกก่อนโพสต์จริง
+window.aiEnhanceImage = async function(){
+  var btn = document.getElementById('enhance-btn');
+  var errEl = document.getElementById('enhance-error');
+  errEl.style.display = 'none';
+  if(!originalImageUrl){ errEl.textContent = 'กรุณาอัปโหลดภาพก่อน'; errEl.style.display = 'inline'; return; }
+  var original = btn.textContent;
+  btn.disabled = true; btn.textContent = 'AI กำลังปรับภาพ... (อาจใช้เวลาถึง 1 นาที)';
+  var controller = new AbortController();
+  var timedOut = false;
+  var timeoutId = setTimeout(function(){ timedOut = true; controller.abort(); }, 70000);
+  try{
+    if(!hasAiProxy()) throw new Error('AI backend ยังไม่พร้อมใช้งาน');
+    var user = auth.currentUser;
+    if(!user) throw new Error('ต้องเข้าสู่ระบบก่อนใช้งานฟีเจอร์ AI นี้');
+    var idToken = await user.getIdToken();
+    var res = await fetch(window.LSH_AI_PROXY_URL + '/ai/enhance-image', {
+      method: 'POST', signal: controller.signal,
+      headers: { 'Authorization': 'Bearer ' + idToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageUrl: originalImageUrl }),
+    });
+    var data = await res.json();
+    if(!data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    enhancedImageUrl = data.url;
+    document.getElementById('compare-original').src = originalImageUrl;
+    document.getElementById('compare-enhanced').src = enhancedImageUrl;
+    document.querySelector('input[name="image-choice"][value="enhanced"]').checked = true;
+    document.getElementById('enhance-compare').hidden = false;
+    chooseImage('enhanced');
+  }catch(e){
+    console.error('AI enhance failed', e);
+    errEl.textContent = 'เกิดข้อผิดพลาด: ' + (timedOut ? 'หมดเวลารอ AI ปรับภาพ ลองใหม่อีกครั้ง' : e.message) + ' — ยังโพสต์ด้วยภาพต้นฉบับได้ตามปกติ';
+    errEl.style.display = 'inline';
+  }finally{
+    clearTimeout(timeoutId);
+    btn.disabled = false; btn.textContent = original;
+  }
+};
+
+window.chooseImage = function(which){
+  uploadedImageUrl = (which === 'enhanced' && enhancedImageUrl) ? enhancedImageUrl : originalImageUrl;
+  var preview = document.querySelector('#upload-box .upload-preview');
+  if(preview) preview.src = uploadedImageUrl;
+};
 
 window.saveContent = async function(status){
   if(!currentProfile || currentProfile.role !== 'community' || currentProfile.status !== 'อนุมัติแล้ว') return;
