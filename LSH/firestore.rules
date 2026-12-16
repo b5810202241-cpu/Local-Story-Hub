@@ -151,6 +151,10 @@ service cloud.firestore {
       // rather than resource.data, because clients call getDoc() to check bookmark status BEFORE the
       // doc exists (not-yet-bookmarked) — referencing resource.data on a non-existent doc denies the read.
       allow read: if request.auth != null && bookmarkId.split('_')[0] == request.auth.uid;
+      // หน้า "สถานที่โปรดของฉัน" (เพิ่ม 2026-12-16) query where touristId == uid — rules พิสูจน์ query
+      // จาก doc ID ไม่ได้ จึงเปิด list เฉพาะเมื่อ touristId ตรงกับผู้ใช้ (create บังคับ touristId == uid และ
+      // ID ขึ้นต้นด้วย uid อยู่แล้ว ข้อมูลสองทางนี้จึงตรงกันเสมอ)
+      allow list: if request.auth != null && resource.data.touristId == request.auth.uid;
       allow create: if request.auth != null
                     && request.resource.data.touristId == request.auth.uid
                     && bookmarkId == request.auth.uid + '_' + request.resource.data.contentType + '_' + request.resource.data.contentId;
