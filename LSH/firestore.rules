@@ -165,6 +165,47 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /CommunityImages/{imageId} {
+      // เพิ่ม 2026-12-16 (BL-001, ทาง B): ที่เก็บภาพแทน Cloudflare R2 (R2 บังคับผูกบัตรเครดิต) —
+      // Worker เขียนด้วย ID token ของผู้อัปโหลดเอง doc id ต้องขึ้นต้นด้วย "<uid ของผู้เขียน>~" เสมอ
+      // จึงเขียนภาพในชื่อคนอื่นไม่ได้ อ่านได้แบบ public เพราะภาพประกอบคอนเทนต์ที่เผยแพร่แล้ว (เหมือน
+      // GET /image/... ของ Worker ที่ไม่บังคับ login) ไม่มี update/delete — ภาพแต่ละ key เขียนครั้งเดียว
+      // ภาพใหญ่ถูกแบ่งเป็น chunk ใน subcollection เพราะเอกสาร Firestore จำกัด 1 MiB (ดู cf-worker/src/index.js)
+      allow read: if true;
+      allow create: if request.auth != null
+                    && imageId.matches(request.auth.uid + '~[A-Za-z0-9._-]+')
+                    && request.resource.data.keys().hasOnly(['ownerId', 'mimeType', 'chunkCount', 'createdAt'])
+                    && request.resource.data.ownerId == request.auth.uid
+                    && request.resource.data.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+                    && request.resource.data.chunkCount is int
+                    && request.resource.data.chunkCount >= 1
+                    && request.resource.data.chunkCount <= 8
+                    && request.resource.data.createdAt is timestamp;
+      allow update, delete: if false;
+
+      match /chunks/{chunkId} {
+        allow read: if true;
+        allow create: if request.auth != null
+                      && imageId.matches(request.auth.uid + '~[A-Za-z0-9._-]+')
+                      && chunkId in ['0', '1', '2', '3', '4', '5', '6', '7']
+                      && request.resource.data.keys().hasOnly(['data'])
+                      && request.resource.data.data is bytes
+                      && request.resource.data.data.size() <= 900000;
+        allow update, delete: if false;
+      }
+    }
+
+    match /AccountNotifications/{uid} {
+      // เพิ่ม 2026-12-16 (BL-020): บันทึกว่าส่งอีเมลแจ้งอาจารย์เรื่องบัญชีนี้แล้ว (กันส่งซ้ำ) —
+      // Worker เขียน/อ่านด้วย ID token ของเจ้าของบัญชีเอง สร้างได้ครั้งเดียว แก้/ลบไม่ได้
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null
+                    && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['sentAt'])
+                    && request.resource.data.sentAt is timestamp;
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

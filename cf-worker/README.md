@@ -33,11 +33,11 @@ Firebase (Cloud Functions บังคับต้องอัปเกรดเ
 ### `POST /ai/enhance-image` (เพิ่ม 2026-12-16 — BL-001 / FR-1.1 AI ปรับภาพให้สวย)
 
 - รับ `{ imageUrl }` ที่ต้องเป็น URL `https://<worker>/image/community/<uid ของผู้เรียก>/...` เท่านั้น
-  (ภาพของคนอื่น/URL ภายนอก → 403) Worker อ่านไบต์ต้นฉบับจาก R2 ตรงๆ ไม่ fetch URL ภายนอก (กัน SSRF)
+  (ภาพของคนอื่น/URL ภายนอก → 403) Worker อ่านไบต์ต้นฉบับจากที่เก็บภาพ (Firestore/R2) ตรงๆ ไม่ fetch URL ภายนอก (กัน SSRF)
 - ส่งภาพไปยังโมเดลที่ส่งออกภาพได้บน OpenRouter (`AI_IMAGE_MODEL`, ค่าเริ่มต้น
   `google/gemini-2.5-flash-image`) ด้วย `OPENROUTER_API_KEY` ตัวเดิม — ไม่ต้องสมัครผู้ให้บริการใหม่
   prompt สั่งให้ปรับแสง/สี/ความคมชัดเท่านั้น ห้ามเพิ่ม/ลบ/เปลี่ยนวัตถุในภาพ
-- เก็บผลเป็น object **ใหม่** ใน R2 (`community/<uid>/<ts>-enhanced-<uuid>.<ext>`) ไม่ทับต้นฉบับ
+- เก็บผลเป็นภาพ **ใหม่** (`community/<uid>/<ts>-enhanced-<uuid>.<ext>`) ไม่ทับต้นฉบับ
   คืน `{ ok: true, url, originalUrl }` — หน้าเว็บแสดงสองภาพเทียบกันให้ผู้ใช้เลือก (AC ข้อ 2: เลือก
   ต้นฉบับได้เสมอ) แล้วค่อยบันทึก URL ที่เลือกลง `CommunityContent.imageUrl`
 - รองรับ JPEG/PNG/WEBP (GIF → 415), timeout 60 วินาที, log ลง `AiAssistLogs` (`action: enhance-image`)
@@ -54,21 +54,34 @@ Firebase (Cloud Functions บังคับต้องอัปเกรดเ
 - ส่งอีเมลผ่าน [Resend](https://resend.com) HTTP API (free tier ไม่ต้องผูกบัตร) ไปยังทุกอีเมลใน
   `TEACHER_NOTIFY_EMAILS` (คั่นด้วย `,`) พร้อมชื่อ/อีเมล/บทบาท (+ข้อมูลยืนยันตัวตนของชุมชน) และลิงก์
   ไปหน้า `admin-review-student-work.html` (`ADMIN_REVIEW_URL` เปลี่ยนได้)
-- ส่งได้ **ครั้งเดียวต่อ uid** — บันทึก marker `notifications/new-account/<uid>` ไว้ใน R2 bucket เดิม
-  (`GET /image/...` เสิร์ฟเฉพาะ key ขึ้นต้น `community/` จึงไม่เปิด marker เป็น public)
+- ส่งได้ **ครั้งเดียวต่อ uid** — หลังส่งสำเร็จ Worker สร้างเอกสาร `AccountNotifications/{uid}` ด้วย token
+  ของผู้สมัครเอง (rules: สร้างได้ครั้งเดียว แก้/ลบไม่ได้) และตรวจเอกสารนี้ก่อนส่งทุกครั้ง
 - ถ้ายังไม่ตั้ง `RESEND_API_KEY`/`TEACHER_NOTIFY_EMAILS` → 503 และหน้าเว็บเงียบไว้ (ผู้สมัครไม่เห็น
   error) อาจารย์ยังเห็นบัญชีใหม่ในหน้า admin แบบ real-time ตามเดิม
 - `NOTIFY_FROM_EMAIL` ค่าเริ่มต้น `Local Story Hub <onboarding@resend.dev>` — ที่อยู่ทดสอบของ Resend
   ส่งได้เฉพาะไปยังอีเมลเจ้าของบัญชี Resend เท่านั้น ถ้าจะส่งถึงอาจารย์หลายคนต้อง verify โดเมนของตัวเอง
   ใน Resend แล้วตั้ง `NOTIFY_FROM_EMAIL` เป็นที่อยู่บนโดเมนนั้น
 
-### `POST /upload-image` + `GET /image/<key>` (เพิ่ม 2026-09-23 — BL-001 prerequisite)
+### `POST /upload-image` + `GET /image/<key>` (เพิ่ม 2026-09-23, เปลี่ยนที่เก็บ 2026-12-16 — BL-001)
 
-อัปโหลด/ดึงรูปภาพจริงที่ชุมชนอัปโหลดใน `community-create-content.html` — เก็บบน **Cloudflare R2**
-แทน Firebase Storage เพราะ Firebase Storage บังคับอัปเกรดเป็นแผน Blaze (ผูกบัตรเครดิต) แม้ใช้ไม่
-เกิน free tier ก็ตาม เหตุผลเดียวกับที่เลือก Cloudflare Workers แทน Firebase Cloud Functions ไปแล้ว
-ก่อนหน้านี้ — R2 free tier ให้ 10GB เก็บฟรีไม่ต้องผูกบัตร (ผู้ใช้ควรตรวจสอบในแดชบอร์ด Cloudflare
-ของตัวเองอีกครั้งตอน deploy จริง เผื่อเงื่อนไขเปลี่ยนไปจากตอนเขียนเอกสารนี้)
+อัปโหลด/ดึงรูปภาพที่ชุมชนอัปโหลดใน `community-create-content.html`
+
+**ที่เก็บภาพ: Firestore (ค่าเริ่มต้น) หรือ Cloudflare R2 (ถ้าผูก `IMAGES_BUCKET`)** — เดิมใช้ R2 อย่างเดียว
+แต่การเปิดใช้ R2 บังคับให้ผูกบัตรเครดิตกับบัญชี Cloudflare แม้ใช้ไม่เกิน free tier (wrangler error 10042)
+ผู้ใช้เลือกไม่ผูกบัตร (2026-12-16) จึงเปลี่ยนให้ Worker เก็บภาพใน **Firestore** (แผน Spark ไม่ต้องผูกบัตร)
+เมื่อไม่มี binding และใช้ R2 เมื่อมี binding — สลับได้ที่ `wrangler.toml` อย่างเดียว ไม่ต้องแก้โค้ด
+
+- โครงสร้างใน Firestore: `CommunityImages/{uid}~{file}` (`ownerId`, `mimeType`, `chunkCount`, `createdAt`)
+  + `CommunityImages/{uid}~{file}/chunks/{0..7}` (`data`: bytes ไม่เกิน 900,000 ไบต์) — แบ่ง chunk เพราะเอกสาร
+  Firestore จำกัด 1 MiB (ภาพจาก AI อาจใหญ่กว่านั้น) เขียน chunk ก่อนแล้วค่อยเขียน metadata (อัปโหลดค้างครึ่งทาง = ไม่พบภาพ)
+- Worker เขียนด้วย **ID token ของผู้อัปโหลดเอง** — `firestore.rules` บังคับให้ doc id ขึ้นต้นด้วย `<uid ผู้เขียน>~`
+  จึงเขียนภาพในชื่อคนอื่นไม่ได้, อ่านได้แบบ public, ไม่มี update/delete — **ต้อง deploy rules ใหม่ด้วย**
+  (`firebase deploy --only firestore:rules`)
+- หน้าเว็บย่อภาพก่อนอัปโหลด (ด้านยาวไม่เกิน 1600px, JPEG คุณภาพ 0.85, ใช้ไฟล์ที่เล็กกว่าเสมอ, GIF ไม่ย่อ)
+  ภาพถ่ายทั่วไปจึงเหลือราว 150–500KB = 1 chunk — ประหยัดโควตาอ่าน/เขียนรายวันของ free tier
+  (ดูภาพ 1 ครั้ง = อ่าน 1 + จำนวน chunk เอกสาร)
+- URL ยังเป็น `https://<worker>/image/community/<uid>/<file>` เหมือนเดิมทั้งสองแบบ ค่า
+  `CommunityContent.imageUrl` และหน้าที่แสดงภาพจึงไม่ต้องเปลี่ยน
 
 - **`POST /upload-image`** — ต้องแนบ `Authorization: Bearer <Firebase ID token>` เหมือน `/ai/*`
   (ไม่ใช่ anonymous เหมือน `/log-access`) body เป็นไบต์ไฟล์ภาพดิบ ไม่ใช่ JSON, header
@@ -77,11 +90,7 @@ Firebase (Cloud Functions บังคับต้องอัปเกรดเ
 - **`GET /image/<key>`** — **ไม่บังคับ login** (ตั้งใจ) เพราะรูปภาพประกอบคอนเทนต์ที่เผยแพร่แล้ว
   ต้องดูได้แบบ public เหมือนหน้าอื่นที่ไม่ต้อง login (เช่น `published-works.html`) — cache
   `max-age=31536000, immutable` เพราะแต่ละ key ไม่ถูก overwrite ซ้ำ (อัปโหลดใหม่ = key ใหม่เสมอ)
-
-**ต้องสร้าง R2 bucket เองก่อน deploy** (ดูคำสั่งในหัวข้อ "Deploy จริง" ด้านล่าง) — ต่างจาก secret
-ตรงที่ bucket binding (`IMAGES_BUCKET` → `lsh-community-images`) กำหนดไว้ใน `wrangler.toml` แล้ว
-(commit เข้า repo ได้ปกติ ไม่ใช่ความลับ) แค่ตัว bucket ต้องมีอยู่จริงบน Cloudflare ก่อน `wrangler deploy`
-ถึงจะ bind สำเร็จ
+  เสิร์ฟเฉพาะ key รูปแบบ `community/<uid>/<file>` เท่านั้น
 
 response ทุก endpoint: `{ ok: true, result: "..." }` หรือ `{ ok: false, error: "..." }`
 
@@ -148,8 +157,8 @@ npx wrangler secret put OPENROUTER_API_KEY            # แปะ API key จร
 npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON # แปะเนื้อหาไฟล์ JSON ทั้งไฟล์ (ดูวิธีขอด้านบน § /log-access)
 npx wrangler secret put RESEND_API_KEY                # BL-020 — API key จาก https://resend.com/api-keys
 npx wrangler secret put TEACHER_NOTIFY_EMAILS         # BL-020 — อีเมลอาจารย์ คั่นด้วย , (เก็บเป็น secret เพื่อไม่ commit อีเมลจริงเข้า repo)
-npx wrangler r2 bucket create lsh-community-images    # สร้าง R2 bucket ครั้งเดียว (ดูหัวข้อ /upload-image ด้านบน) — ต้องมีก่อน deploy ถึงจะ bind สำเร็จ
 npx wrangler deploy
+cd .. && firebase deploy --only firestore:rules,hosting   # rules ของ CommunityImages/AccountNotifications + หน้าเว็บ
 ```
 
 หลัง deploy สำเร็จจะได้ URL รูปแบบ `https://lsh-ai-proxy.<your-subdomain>.workers.dev` — เอา URL

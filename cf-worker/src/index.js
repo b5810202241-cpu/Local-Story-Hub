@@ -11,8 +11,8 @@
 // requires role=teacher, checked via a Firestore REST self-read using the caller's own ID
 // token (already permitted by LSH/firestore.rules: users/{uid} read allowed for the owner).
 //
-// Also hosts /upload-image + /image/<key> (BL-001 prerequisite — community image storage via
-// R2, see the block above `handleImageUpload` for why R2 instead of Firebase Storage) and
+// Also hosts /upload-image + /image/<key> + /ai/enhance-image (BL-001 — community image storage in
+// R2 or Firestore, see the block above `putImage`), /notify/new-account (BL-020) and
 // /log-access (BL-014 — see the block above `writeAccessLog`). Not a dedicated "AI" worker
 // anymore in practice; the name (`lsh-ai-proxy`) is just historical at this point.
 
@@ -241,14 +241,25 @@ function corsHeaders(origin, env) {
   };
 }
 
-// ---- Community image upload (BL-001 prerequisite, R2) ----
+// ---- Community image storage (BL-001) — R2 when bound, otherwise Firestore ----
 //
-// Stored in Cloudflare R2 instead of Firebase Storage — Firebase Storage now requires the paid
-// Blaze plan even for free-tier-sized usage, and this project already avoided Blaze once for the
-// same reason (see Cloud Functions vs Workers decision above). R2's free tier (10GB storage,
-// no card required) matches the constraint. Images are served back through this same Worker
-// (GET /image/<key>) rather than a public bucket URL, so there is exactly one place that knows
-// the bucket exists.
+// Originally R2-only (see git history). Enabling R2 requires putting a payment method on the
+// Cloudflare account even for free-tier usage, which this project declined (2026-12-16, same
+// reasoning as Workers over Cloud Functions / R2 over Firebase Storage before it). So images are now
+// stored in **Firestore** (Spark plan, no card) whenever the IMAGES_BUCKET binding is absent, and in
+// R2 when it is present — no code change needed to switch later, only wrangler.toml.
+//
+// Firestore layout (rules: LSH/firestore.rules → CommunityImages):
+//   CommunityImages/{uid}~{file}                 { ownerId, mimeType, chunkCount, createdAt }
+//   CommunityImages/{uid}~{file}/chunks/{0..7}   { data: bytes (≤ 900,000 bytes each) }
+// A Firestore document is capped at 1 MiB, so larger images (e.g. a PNG coming back from the AI
+// model) are split across chunk documents. Writes use the CALLER's own ID token (rules require the
+// doc id to start with "<caller uid>~"), so a caller can only ever write images under their own uid.
+// Chunks are written first and the metadata doc last, so a half-finished upload is simply "not found".
+// Reads are public (images back published, publicly readable content), so GET /image needs no token.
+//
+// URLs stay `https://<worker>/image/community/<uid>/<file>` for both backends, so CommunityContent.imageUrl
+// values and every page that displays them are unaffected by which backend is in use.
 
 const ALLOWED_IMAGE_TYPES = {
   'image/jpeg': 'jpg',
@@ -257,16 +268,111 @@ const ALLOWED_IMAGE_TYPES = {
   'image/gif': 'gif',
 };
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
+const FS_IMAGE_COLLECTION = 'CommunityImages';
+const FS_CHUNK_RAW_BYTES = 900000; // < 1 MiB per document; divisible by 3 so base64 chunks need no padding
+const FS_CHUNK_B64_CHARS = (FS_CHUNK_RAW_BYTES / 3) * 4;
+const FS_MAX_CHUNKS = 8; // ~7MB — above MAX_IMAGE_BYTES, leaves room for larger AI output
+
+function bytesToBase64(bytes) {
+  const u8 = new Uint8Array(bytes);
+  let bin = '';
+  const CHUNK = 0x8000; // กัน "Maximum call stack size exceeded" ตอน spread array ใหญ่
+  for (let i = 0; i < u8.length; i += CHUNK) {
+    bin += String.fromCharCode.apply(null, u8.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function base64ByteLength(b64) {
+  const pad = b64.endsWith('==') ? 2 : (b64.endsWith('=') ? 1 : 0);
+  return Math.floor(b64.length / 4) * 3 - pad;
+}
+
+function firestoreDocsUrl(env) {
+  return 'https://firestore.googleapis.com/v1/projects/' + env.FIREBASE_PROJECT_ID + '/databases/(default)/documents/';
+}
+
+// 'community/<uid>/<file>' <-> '<uid>~<file>' (Firestore document ids cannot contain '/')
+function imageKeyToDocId(key) {
+  const m = /^community\/([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+)$/.exec(key || '');
+  return m ? m[1] + '~' + m[2] : null;
+}
+
+// Stores base64 image data under `key`. idToken is the caller's own Firebase ID token (Firestore backend).
+async function putImage(env, idToken, key, mimeType, base64) {
+  if (env.IMAGES_BUCKET) {
+    await env.IMAGES_BUCKET.put(key, base64ToBytes(base64), { httpMetadata: { contentType: mimeType } });
+    return;
+  }
+  const docId = imageKeyToDocId(key);
+  if (!docId) throw new Error('รูปแบบ key ของภาพไม่ถูกต้อง');
+  const chunks = [];
+  for (let i = 0; i < base64.length; i += FS_CHUNK_B64_CHARS) chunks.push(base64.slice(i, i + FS_CHUNK_B64_CHARS));
+  if (chunks.length === 0 || chunks.length > FS_MAX_CHUNKS) throw new Error('ภาพใหญ่เกินกว่าที่ระบบจัดเก็บได้');
+
+  const base = firestoreDocsUrl(env) + FS_IMAGE_COLLECTION;
+  const headers = { Authorization: 'Bearer ' + idToken, 'Content-Type': 'application/json' };
+  async function create(url, fields) {
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ fields }) });
+    if (!res.ok) {
+      throw new Error('บันทึกภาพลง Firestore ไม่สำเร็จ (HTTP ' + res.status + '): ' + (await res.text()).slice(0, 200));
+    }
+  }
+  const docPath = base + '/' + encodeURIComponent(docId);
+  for (let i = 0; i < chunks.length; i++) {
+    await create(docPath + '/chunks?documentId=' + i, { data: { bytesValue: chunks[i] } });
+  }
+  await create(base + '?documentId=' + encodeURIComponent(docId), {
+    ownerId: { stringValue: docId.split('~')[0] },
+    mimeType: { stringValue: mimeType },
+    chunkCount: { integerValue: String(chunks.length) },
+    createdAt: { timestampValue: new Date().toISOString() },
+  });
+}
+
+// Returns { mimeType, bytes, base64 } or null. base64 is filled when it came that way for free.
+async function getImage(env, key) {
+  if (env.IMAGES_BUCKET) {
+    const object = await env.IMAGES_BUCKET.get(key);
+    if (!object) return null;
+    const mimeType = ((object.httpMetadata && object.httpMetadata.contentType) || '').toLowerCase();
+    return { mimeType, bytes: new Uint8Array(await object.arrayBuffer()), base64: null };
+  }
+  const docId = imageKeyToDocId(key);
+  if (!docId) return null;
+  const docPath = firestoreDocsUrl(env) + FS_IMAGE_COLLECTION + '/' + encodeURIComponent(docId);
+  const metaRes = await fetch(docPath);
+  if (metaRes.status === 404) return null;
+  if (!metaRes.ok) throw new Error('อ่านภาพจาก Firestore ไม่สำเร็จ (HTTP ' + metaRes.status + ')');
+  const meta = (await metaRes.json()).fields || {};
+  const chunkCount = Number(meta.chunkCount && meta.chunkCount.integerValue);
+  if (!(chunkCount >= 1 && chunkCount <= FS_MAX_CHUNKS)) return null;
+  const parts = await Promise.all(Array.from({ length: chunkCount }, async (_, i) => {
+    const res = await fetch(docPath + '/chunks/' + i);
+    if (!res.ok) throw new Error('อ่านภาพจาก Firestore ไม่สำเร็จ (chunk ' + i + ', HTTP ' + res.status + ')');
+    const doc = await res.json();
+    return (doc.fields && doc.fields.data && doc.fields.data.bytesValue) || '';
+  }));
+  const base64 = parts.join('');
+  return { mimeType: ((meta.mimeType && meta.mimeType.stringValue) || '').toLowerCase(), bytes: base64ToBytes(base64), base64 };
+}
+
+function bearerToken(request) {
+  const authHeader = request.headers.get('Authorization') || '';
+  return authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+}
 
 // POST /upload-image — requires the same Firebase ID token auth as /ai/* (no anonymous uploads,
 // unlike /log-access). Raw image bytes in the request body, Content-Type identifies the format.
 async function handleImageUpload(request, env, cors) {
-  if (!env.IMAGES_BUCKET) {
-    return json({ ok: false, error: 'ยังไม่ได้ตั้งค่า R2 bucket (IMAGES_BUCKET) — ดู cf-worker/README.md' }, 503, cors);
-  }
-
-  const authHeader = request.headers.get('Authorization') || '';
-  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const idToken = bearerToken(request);
   if (!idToken) return json({ ok: false, error: 'ต้อง login ก่อนอัปโหลดภาพ' }, 401, cors);
 
   let uid;
@@ -288,10 +394,14 @@ async function handleImageUpload(request, env, cors) {
     return json({ ok: false, error: 'ไฟล์ใหญ่เกินไป (จำกัดไม่เกิน 5MB)' }, 413, cors);
   }
 
-  // uid is part of the key purely for namespacing/debugging (who uploaded what) — not a secret,
-  // same as Firestore uids already being visible throughout this app.
+  // uid is part of the key for ownership checks (/ai/enhance-image) and Firestore rules — not a
+  // secret, same as Firestore uids already being visible throughout this app.
   const key = 'community/' + uid + '/' + Date.now() + '-' + crypto.randomUUID() + '.' + ext;
-  await env.IMAGES_BUCKET.put(key, bytes, { httpMetadata: { contentType } });
+  try {
+    await putImage(env, idToken, key, contentType, bytesToBase64(bytes));
+  } catch (e) {
+    return json({ ok: false, error: e.message }, 502, cors);
+  }
 
   const workerOrigin = new URL(request.url).origin;
   return json({ ok: true, url: workerOrigin + '/image/' + key }, 200, cors);
@@ -301,28 +411,32 @@ async function handleImageUpload(request, env, cors) {
 // community content, which is already public-readable elsewhere in this app (e.g. published-works.html
 // requires no login) — gating image bytes behind auth here would just break those pages.
 async function serveImage(request, env, url) {
-  if (!env.IMAGES_BUCKET) return new Response('R2 bucket not configured', { status: 503 });
   const key = decodeURIComponent(url.pathname.replace(/^\/image\//, ''));
-  // เสิร์ฟเฉพาะภาพคอนเทนต์ชุมชน — object อื่นใน bucket (เช่น marker ของการแจ้งเตือนอีเมล BL-020)
-  // ไม่ใช่ข้อมูล public
-  if (!key.startsWith('community/') || key.includes('..')) return new Response('Not found', { status: 404 });
-  const object = await env.IMAGES_BUCKET.get(key);
-  if (!object) return new Response('Not found', { status: 404 });
-  const headers = new Headers();
-  object.writeHttpMetadata(headers);
-  headers.set('etag', object.httpEtag);
-  headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-  headers.set('Access-Control-Allow-Origin', '*');
-  return new Response(object.body, { headers });
+  if (!imageKeyToDocId(key)) return new Response('Not found', { status: 404 });
+  let image;
+  try {
+    image = await getImage(env, key);
+  } catch (e) {
+    console.error('serveImage failed', e);
+    return new Response('Image storage error', { status: 502 });
+  }
+  if (!image) return new Response('Not found', { status: 404 });
+  return new Response(image.bytes, {
+    headers: {
+      'Content-Type': image.mimeType || 'application/octet-stream',
+      'Cache-Control': 'public, max-age=31536000, immutable', // keys are never overwritten
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
 }
 
 // ---- AI image enhancement (BL-001 / FR-1.1) ----
 //
 // POST /ai/enhance-image { imageUrl } — imageUrl MUST be an image this same Worker served from
 // /upload-image, uploaded by the caller themself (key prefix `community/<uid>/`). The Worker never
-// fetches arbitrary URLs (no SSRF) — it reads the original bytes straight from R2 by key, sends them
-// to an image-capable model on OpenRouter (same OPENROUTER_API_KEY as every other /ai/* action, so
-// no new provider/account is needed), stores the result as a NEW R2 object and returns its URL.
+// fetches arbitrary URLs (no SSRF) — it reads the original straight from image storage by key, sends
+// it to an image-capable model on OpenRouter (same OPENROUTER_API_KEY as every other /ai/* action, so
+// no new provider/account is needed), stores the result as a NEW image and returns its URL.
 // The original is never overwritten — the client shows both side by side and the user picks which
 // one to post (Acceptance Criteria ข้อ 2: ไม่พอใจผล AI → ยังโพสต์ภาพต้นฉบับได้).
 
@@ -336,31 +450,14 @@ const ENHANCE_PROMPT = 'Enhance this photo for a tourism/community storytelling 
   + 'the composition/framing — keep the scene exactly the same, only improve the photographic quality. '
   + 'Return only the edited image.';
 
-function bytesToBase64(bytes) {
-  const u8 = new Uint8Array(bytes);
-  let bin = '';
-  const CHUNK = 0x8000; // กัน "Maximum call stack size exceeded" ตอน spread array ใหญ่
-  for (let i = 0; i < u8.length; i += CHUNK) {
-    bin += String.fromCharCode.apply(null, u8.subarray(i, i + CHUNK));
-  }
-  return btoa(bin);
-}
-
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-
-// แปลง URL ที่ client ส่งมาเป็น R2 key — คืน null ถ้าไม่ใช่ภาพของ Worker นี้ หรือไม่ใช่ของผู้เรียกเอง
+// แปลง URL ที่ client ส่งมาเป็น key — คืน null ถ้าไม่ใช่ภาพของ Worker นี้ หรือไม่ใช่ของผู้เรียกเอง
 function ownImageKeyFromUrl(imageUrl, workerOrigin, uid) {
   if (typeof imageUrl !== 'string') return null;
   let parsed;
   try { parsed = new URL(imageUrl); } catch (e) { return null; }
   if (parsed.origin !== workerOrigin || !parsed.pathname.startsWith('/image/')) return null;
   const key = decodeURIComponent(parsed.pathname.replace(/^\/image\//, ''));
-  if (key.includes('..') || !key.startsWith('community/' + uid + '/')) return null;
+  if (!imageKeyToDocId(key) || !key.startsWith('community/' + uid + '/')) return null;
   return key;
 }
 
@@ -378,7 +475,8 @@ function extractImageDataUrl(data) {
   return null;
 }
 
-async function callOpenRouterImageEnhance(env, mimeType, bytes) {
+// Returns { mimeType, base64 } of the enhanced image (kept as base64 — no decode needed to store it).
+async function callOpenRouterImageEnhance(env, mimeType, base64) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), ENHANCE_TIMEOUT_MS);
   try {
@@ -393,7 +491,7 @@ async function callOpenRouterImageEnhance(env, mimeType, bytes) {
           role: 'user',
           content: [
             { type: 'text', text: ENHANCE_PROMPT },
-            { type: 'image_url', image_url: { url: 'data:' + mimeType + ';base64,' + bytesToBase64(bytes) } },
+            { type: 'image_url', image_url: { url: 'data:' + mimeType + ';base64,' + base64 } },
           ],
         }],
       }),
@@ -403,18 +501,14 @@ async function callOpenRouterImageEnhance(env, mimeType, bytes) {
     const dataUrl = extractImageDataUrl(data);
     const match = dataUrl && /^data:(image\/[a-z+]+);base64,(.+)$/i.exec(dataUrl);
     if (!match) throw new Error('โมเดล AI ไม่ได้ส่งภาพกลับมา ลองใหม่อีกครั้ง');
-    return { mimeType: match[1].toLowerCase(), bytes: base64ToBytes(match[2]) };
+    return { mimeType: match[1].toLowerCase(), base64: match[2] };
   } finally {
     clearTimeout(timeoutId);
   }
 }
 
 async function handleImageEnhance(request, env, ctx, cors) {
-  if (!env.IMAGES_BUCKET) {
-    return json({ ok: false, error: 'ยังไม่ได้ตั้งค่า R2 bucket (IMAGES_BUCKET) — ดู cf-worker/README.md' }, 503, cors);
-  }
-  const authHeader = request.headers.get('Authorization') || '';
-  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const idToken = bearerToken(request);
   if (!idToken) return json({ ok: false, error: 'ต้อง login ก่อนใช้งานฟีเจอร์ AI นี้' }, 401, cors);
 
   let uid;
@@ -439,26 +533,27 @@ async function handleImageEnhance(request, env, ctx, cors) {
     return json({ ok: false, error: 'ปรับได้เฉพาะภาพที่คุณอัปโหลดผ่านระบบนี้เท่านั้น' }, 403, cors);
   }
 
-  const object = await env.IMAGES_BUCKET.get(key);
-  if (!object) return json({ ok: false, error: 'ไม่พบภาพต้นฉบับ' }, 404, cors);
-  const mimeType = ((object.httpMetadata && object.httpMetadata.contentType) || '').toLowerCase();
-  if (!ENHANCEABLE_IMAGE_TYPES.includes(mimeType)) {
+  let original;
+  try {
+    original = await getImage(env, key);
+  } catch (e) {
+    return json({ ok: false, error: e.message }, 502, cors);
+  }
+  if (!original) return json({ ok: false, error: 'ไม่พบภาพต้นฉบับ' }, 404, cors);
+  if (!ENHANCEABLE_IMAGE_TYPES.includes(original.mimeType)) {
     return json({ ok: false, error: 'AI ปรับภาพรองรับเฉพาะ JPEG/PNG/WEBP (ไม่รองรับ GIF)' }, 415, cors);
   }
-  const originalBytes = await object.arrayBuffer();
 
   try {
-    const enhanced = await callOpenRouterImageEnhance(env, mimeType, originalBytes);
+    const enhanced = await callOpenRouterImageEnhance(env, original.mimeType, original.base64 || bytesToBase64(original.bytes));
     const ext = ALLOWED_IMAGE_TYPES[enhanced.mimeType];
     if (!ext) throw new Error('AI ส่งภาพกลับมาในรูปแบบที่ไม่รองรับ (' + enhanced.mimeType + ')');
-    if (enhanced.bytes.byteLength === 0 || enhanced.bytes.byteLength > MAX_IMAGE_BYTES * 2) {
+    const size = base64ByteLength(enhanced.base64);
+    if (size === 0 || size > FS_CHUNK_RAW_BYTES * FS_MAX_CHUNKS) {
       throw new Error('ภาพที่ AI ส่งกลับมามีขนาดผิดปกติ');
     }
     const newKey = 'community/' + uid + '/' + Date.now() + '-enhanced-' + crypto.randomUUID() + '.' + ext;
-    await env.IMAGES_BUCKET.put(newKey, enhanced.bytes, {
-      httpMetadata: { contentType: enhanced.mimeType },
-      customMetadata: { enhancedFrom: key },
-    });
+    await putImage(env, idToken, newKey, enhanced.mimeType, enhanced.base64);
     const url = workerOrigin + '/image/' + newKey;
     ctx.waitUntil(logAiAssistUse(env, idToken, uid, 'enhance-image', payload, url, null));
     return json({ ok: true, url, originalUrl: payload.imageUrl }, 200, cors);
@@ -476,14 +571,17 @@ async function handleImageEnhance(request, env, ctx, cors) {
 // account itself: the Worker verifies the caller's ID token and reads users/{uid} with that same
 // token (the owner may read their own doc per firestore.rules), so a caller can only ever trigger
 // a notification about their OWN freshly-created, still-pending account — never spoof someone else.
-// Sent at most once per uid (marker object in R2), so refreshing/re-calling cannot spam teachers.
+//
+// Sent at most once per uid: after a successful send the Worker creates AccountNotifications/{uid}
+// with the caller's token (rules: create-only, by that uid only, never updated or deleted), and
+// checks for it before sending. (Previously an R2 marker — moved to Firestore with the image storage.)
 //
 // Email delivery via Resend's HTTP API (free tier, no credit card) — key is the Worker secret
 // RESEND_API_KEY. Recipients come from TEACHER_NOTIFY_EMAILS (comma separated, set as a secret so
 // teachers' addresses are not committed to the repo). If either is missing the endpoint answers
 // 503 and the client silently falls back to the existing in-app "🔔 มีรายการรอพิจารณา" banner.
 
-const NOTIFY_MARKER_PREFIX = 'notifications/new-account/';
+const NOTIFY_MARKER_COLLECTION = 'AccountNotifications';
 
 function escapeHtml(s) {
   return String(s == null ? '' : s)
@@ -503,6 +601,24 @@ async function getFirestoreUserDoc(idToken, projectId, uid) {
     out[k] = v.stringValue !== undefined ? v.stringValue : null;
   }
   return out;
+}
+
+async function notificationAlreadySent(env, idToken, uid) {
+  const res = await fetch(firestoreDocsUrl(env) + NOTIFY_MARKER_COLLECTION + '/' + uid, {
+    headers: { Authorization: 'Bearer ' + idToken },
+  });
+  if (res.status === 404) return false;
+  if (!res.ok) throw new Error('ตรวจสอบสถานะการแจ้งเตือนไม่สำเร็จ (HTTP ' + res.status + ')');
+  return true;
+}
+
+async function markNotificationSent(env, idToken, uid) {
+  const res = await fetch(firestoreDocsUrl(env) + NOTIFY_MARKER_COLLECTION + '?documentId=' + uid, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + idToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { sentAt: { timestampValue: new Date().toISOString() } } }),
+  });
+  if (!res.ok) console.error('markNotificationSent failed', res.status, (await res.text()).slice(0, 200));
 }
 
 function buildNewAccountEmail(user, adminUrl) {
@@ -530,8 +646,7 @@ function buildNewAccountEmail(user, adminUrl) {
 }
 
 async function handleNewAccountNotify(request, env, cors) {
-  const authHeader = request.headers.get('Authorization') || '';
-  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  const idToken = bearerToken(request);
   if (!idToken) return json({ ok: false, error: 'ต้อง login ก่อน' }, 401, cors);
 
   let uid;
@@ -549,17 +664,15 @@ async function handleNewAccountNotify(request, env, cors) {
   let user;
   try {
     user = await getFirestoreUserDoc(idToken, env.FIREBASE_PROJECT_ID, uid);
+    if (!user) return json({ ok: false, error: 'ไม่พบข้อมูลบัญชี' }, 404, cors);
+    if (!['student', 'community'].includes(user.role) || user.status !== 'รออนุมัติ') {
+      return json({ ok: false, error: 'แจ้งเตือนได้เฉพาะบัญชีนิสิต/ชุมชนที่รออนุมัติเท่านั้น' }, 409, cors);
+    }
+    if (await notificationAlreadySent(env, idToken, uid)) {
+      return json({ ok: true, alreadySent: true }, 200, cors);
+    }
   } catch (e) {
     return json({ ok: false, error: e.message }, 502, cors);
-  }
-  if (!user) return json({ ok: false, error: 'ไม่พบข้อมูลบัญชี' }, 404, cors);
-  if (!['student', 'community'].includes(user.role) || user.status !== 'รออนุมัติ') {
-    return json({ ok: false, error: 'แจ้งเตือนได้เฉพาะบัญชีนิสิต/ชุมชนที่รออนุมัติเท่านั้น' }, 409, cors);
-  }
-
-  const markerKey = NOTIFY_MARKER_PREFIX + uid;
-  if (env.IMAGES_BUCKET && await env.IMAGES_BUCKET.head(markerKey)) {
-    return json({ ok: true, alreadySent: true }, 200, cors);
   }
 
   const adminUrl = env.ADMIN_REVIEW_URL || 'https://lsh-nammon.web.app/admin-review-student-work.html';
@@ -580,9 +693,7 @@ async function handleNewAccountNotify(request, env, cors) {
     return json({ ok: false, error: 'ส่งอีเมลไม่สำเร็จ (HTTP ' + res.status + '): ' + body.slice(0, 300) }, 502, cors);
   }
 
-  if (env.IMAGES_BUCKET) {
-    await env.IMAGES_BUCKET.put(markerKey, new Date().toISOString(), { httpMetadata: { contentType: 'text/plain' } });
-  }
+  await markNotificationSent(env, idToken, uid);
   return json({ ok: true, alreadySent: false }, 200, cors);
 }
 
