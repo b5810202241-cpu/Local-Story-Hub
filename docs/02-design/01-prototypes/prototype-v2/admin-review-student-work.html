@@ -110,6 +110,16 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
     <div id="pending-edits-list"></div>
     <div class="empty-state" id="pending-edits-empty" style="display:none;">ยังไม่มีคำขอแก้ไขข้อมูลชุมชนรอพิจารณาในขณะนี้</div>
 
+    <h2>คอนเทนต์ชุมชนที่เผยแพร่แล้ว</h2>
+    <p class="hint" style="margin:0 0 var(--space-md)">ชุมชนเผยแพร่คอนเทนต์ใหม่ได้เองทันทีโดยไม่ต้องรออนุมัติ (BL-023) — รายการนี้ให้อาจารย์ติดตามดูได้ ถ้าชุมชนต้องการแก้ไขคอนเทนต์ที่เผยแพร่แล้ว คำขอจะขึ้นในหัวข้อ "คำขอแก้ไขข้อมูลชุมชนที่รอพิจารณา" ด้านบน</p>
+    <table>
+      <thead>
+        <tr><th style="width:120px">ภาพ</th><th>ชื่อคอนเทนต์</th><th>ชุมชน</th><th>เผยแพร่เมื่อ</th><th></th></tr>
+      </thead>
+      <tbody id="community-content-body"></tbody>
+    </table>
+    <div class="empty-state" id="community-content-empty" style="display:none;">ยังไม่มีคอนเทนต์ชุมชนที่เผยแพร่แล้ว</div>
+
     <h2>AI สรุปภาพรวมผลงานที่รอพิจารณา</h2>
     <p class="hint" style="margin:0 0 var(--space-md)">อ่านผลงานที่รอพิจารณาทั้งหมด สรุปภาพรวมให้อ่านง่ายก่อนตรวจทีละชิ้น แล้วบันทึกสรุปนี้ลง Firestore (collection <code>AiSummaries</code>) พร้อมจด log การทำงานไว้</p>
     <button type="button" class="btn btn-primary" id="ai-summary-btn" onclick="aiSummarizePending()">🤖 ให้ AI สรุปภาพรวมผลงานที่รอพิจารณา</button>
@@ -154,6 +164,7 @@ input[type=email], input[type=password]{width:100%;border:1px solid var(--color-
 </main>
 
 <script src="firebase-config.js"></script>
+<script src="hide-test-content.js"></script>
 <script src="ai-assist-config.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -169,6 +180,7 @@ let unsubscribeSnapshot = null;
 let unsubscribeAccounts = null;
 let unsubscribeEdits = null;
 let unsubscribeAccessLog = null;
+let unsubscribeCommunityContent = null;
 let latestPendingWorks = [];
 let latestPendingEdits = [];
 
@@ -243,6 +255,7 @@ onAuthStateChanged(auth, async function(user){
   if(unsubscribeAccounts){ unsubscribeAccounts(); unsubscribeAccounts = null; }
   if(unsubscribeEdits){ unsubscribeEdits(); unsubscribeEdits = null; }
   if(unsubscribeAccessLog){ unsubscribeAccessLog(); unsubscribeAccessLog = null; }
+  if(unsubscribeCommunityContent){ unsubscribeCommunityContent(); unsubscribeCommunityContent = null; }
 
   if(!user){
     currentProfile = null;
@@ -277,6 +290,7 @@ onAuthStateChanged(auth, async function(user){
     startListeningAccounts();
     startListeningEdits();
     startListeningAccessLog();
+    startListeningCommunityContent();
   }else{
     document.getElementById('deny-view').hidden = false;
   }
@@ -592,6 +606,37 @@ window.rejectAccount = async function(id){
     alert('ไม่อนุมัติบัญชีไม่สำเร็จ: ' + e.message);
   }
 };
+
+// คอนเทนต์ชุมชนที่เผยแพร่แล้ว — ให้อาจารย์ติดตามดู (อ่านอย่างเดียว)
+function startListeningCommunityContent(){
+  const q = query(collection(db, 'CommunityContent'), where('status', '==', 'เผยแพร่แล้ว'));
+  unsubscribeCommunityContent = onSnapshot(q, function(snapshot){
+    const items = [];
+    snapshot.forEach(function(d){
+      const data = d.data();
+      if(window.LSH_isTestContent(data)) return;
+      items.push(Object.assign({ id: d.id }, data));
+    });
+    items.sort(function(a, b){
+      return (b.createdAt ? b.createdAt.toMillis() : 0) - (a.createdAt ? a.createdAt.toMillis() : 0);
+    });
+    renderCommunityContent(items);
+  }, function(err){ console.error('อ่านคอนเทนต์ชุมชนไม่สำเร็จ', err); });
+}
+
+function renderCommunityContent(items){
+  const body = document.getElementById('community-content-body');
+  const emptyEl = document.getElementById('community-content-empty');
+  emptyEl.style.display = items.length ? 'none' : 'block';
+  body.innerHTML = items.map(function(c){
+    const img = (typeof c.imageUrl === 'string' && /^https:\/\//.test(c.imageUrl))
+      ? '<img src="' + escapeHtml(c.imageUrl.replace(/["'<>\s]/g, encodeURIComponent)) + '" alt="" loading="lazy" style="width:100px;height:67px;object-fit:cover;border-radius:6px;display:block;">'
+      : '<span style="color:var(--color-bark);font-size:13px;">ไม่มีภาพ</span>';
+    const when = c.createdAt ? c.createdAt.toDate().toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+    return '<tr><td>' + img + '</td><td>' + escapeHtml(c.title) + '</td><td>' + escapeHtml(c.communityName) + '</td><td>' + when + '</td>'
+      + '<td><a href="tourist-story-detail.html?type=community&id=' + encodeURIComponent(c.id) + '" target="_blank" rel="noopener" style="white-space:nowrap">ดูหน้าเผยแพร่ →</a></td></tr>';
+  }).join('');
+}
 
 function startListening(){
   unsubscribeSnapshot = onSnapshot(collection(db, 'LSHRequests'), function(snapshot){
